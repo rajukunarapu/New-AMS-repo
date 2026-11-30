@@ -12,7 +12,7 @@ Directly analyzes user prompts in a single LLM call without hardcoded keyword ru
 import re
 import json
 from typing import Dict, Any, List, Optional
-from query_engine import _call_llm, requested_ticket_status, SAP_AI_NAME
+from query_engine import _call_llm, detect_date_range, requested_ticket_status, SAP_AI_NAME
 from services.classification_config import extract_requested_priorities
 from services.guardrails import check_fast_guardrail, verify_and_ground_ticket_narrative
 
@@ -333,7 +333,9 @@ STRICT CUSTOMER ISOLATION POLICY:
 
     # Detect if user message is querying tickets, follow-up filter, or ticket attributes
     is_query = bool(re.search(r'\b(?:tickets?|issues?|show|find|list|count|status|how many|records?|pending|breached)\b', msg_lower))
+    requested_status = requested_ticket_status(clean_msg)
     is_query = is_query or bool(re.fullmatch(SAP_AI_NAME, msg_lower.rstrip("?.! ")))
+    is_query = is_query or bool(requested_status and detected_prio)
     is_follow_up_filter = bool(re.search(r'\b(?:these|those|them|only\s+open|only\s+closed|only\s+high|which\s+(?:ones|are)|what\s+about)\b', msg_lower))
     is_ticket_attr_query = bool(re.search(
         r'\b(?:who\s+(?:is\s+)?(?:reported|assigned|created|raised)|reported\s+by|reporter|assignee|assigned\s+to|assigned\s+group|which\s+priority|what\s+priority|priority\s+of|what\s+is\s+(?:the\s+)?(?:status|description|error|date|time|priority|group|module)|description\s+of|when\s+(?:was\s+it|is\s+it)\s+(?:reported|created|logged)|details?\s+(?:of|for|about)?)\b',
@@ -353,6 +355,11 @@ STRICT CUSTOMER ISOLATION POLICY:
                 if c.lower() in msg_lower:
                     detected_c = c
                     break
+            if not detected_c:
+                named = re.search(r"\bfor\s+([\w-]+)\b", msg_lower)
+                matches = [c for c in known_clients if named and c.casefold().startswith(named[1])]
+                if len(matches) == 1:
+                    detected_c = matches[0]
         # If client not mentioned and this is a follow-up, inherit client from recent history
         if not detected_c and history:
             for h in reversed(history[-4:]):
@@ -385,7 +392,8 @@ STRICT CUSTOMER ISOLATION POLICY:
             "action": "QUERY_TICKETS",
             "query_plan": {
                 "client": detected_c,
-                "status": requested_ticket_status(clean_msg),
+                "status": requested_status,
+                "date_range": detect_date_range(clean_msg),
                 "priority": detected_prio,
                 "group_or_module": None,
                 "ticket_no": detected_ticket_no,

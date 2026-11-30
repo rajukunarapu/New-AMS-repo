@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { sendAIChatQuery } from "../Services/AIChatService";
  
 export const DEFAULT_SUGGESTIONS = [
@@ -22,8 +22,34 @@ export const NeoAIProvider = ({ children }) => {
     }
   });
  
+  const busyRef = useRef(false);
+  const sessionRef = useRef(crypto.randomUUID());
   const [isThinking, setIsThinking] = useState(false);
   const [activeTicketDraft, setActiveTicketDraft] = useState(null);
+  const draftReady = useRef(false);
+  const draftStorageKey = localStorage.getItem("userEmail") || localStorage.getItem("email") || "current";
+  useEffect(() => {
+    const open = indexedDB.open("neoai-drafts", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("drafts");
+    open.onsuccess = () => {
+      const db = open.result;
+      const get = db.transaction("drafts").objectStore("drafts").get(draftStorageKey);
+      get.onsuccess = () => { setActiveTicketDraft(get.result || null); draftReady.current = true; db.close(); };
+      get.onerror = () => { draftReady.current = true; db.close(); };
+    };
+    open.onerror = () => { draftReady.current = true; };
+  }, [draftStorageKey]);
+  useEffect(() => {
+    if (!draftReady.current) return;
+    const open = indexedDB.open("neoai-drafts", 1);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction("drafts", "readwrite");
+      if (activeTicketDraft) tx.objectStore("drafts").put(activeTicketDraft, draftStorageKey);
+      else tx.objectStore("drafts").delete(draftStorageKey);
+      tx.oncomplete = () => db.close();
+    };
+  }, [activeTicketDraft, draftStorageKey]);
   const [activeTrace, setActiveTrace] = useState({
     intent: "live Ticket LLM Intelligence",
     scope: "authenticated user + customer tenants",
@@ -69,7 +95,9 @@ export const NeoAIProvider = ({ children }) => {
     }
   }, [messages]);
  
-  const askNeoAI = useCallback(async (questionText, attachedFile = null) => {
+  const askNeoAI = useCallback(async (questionText, attachedFile = null, draftAction = null, relatedTicketId = null) => {
+    if (busyRef.current || !draftReady.current) return;
+    busyRef.current = true;
     const userTypedText = (questionText || "").trim();
     const cleanUserText = userTypedText.replace(/^(?:\[\s*Attached\s+file:[^\]]*\]|Attached\s+file:[^\n]*)\s*/i, "").trim();
  
@@ -129,6 +157,8 @@ export const NeoAIProvider = ({ children }) => {
  
       const res = await sendAIChatQuery({
         username,
+        sessionId: sessionRef.current,
+        draftAction, relatedTicketId,
         message: cleanUserText || (screenshotDataUrl ? "[Screenshot Attached]" : ""),
         bearerToken: token,
         ticketDraft: activeTicketDraft,
@@ -136,7 +166,9 @@ export const NeoAIProvider = ({ children }) => {
         screenshort: screenshotDataUrl,
       });
  
-      if (res.ticketDraft !== undefined) {
+      if (res.success && ["ticket_created", "ticket_cancelled"].includes(res.actionType)) {
+        setActiveTicketDraft(null);
+      } else if (res.ticketDraft) {
         setActiveTicketDraft(res.ticketDraft);
       }
  
@@ -176,6 +208,7 @@ export const NeoAIProvider = ({ children }) => {
       };
       setMessages((prev) => [...prev, errorMsg]);
     } finally {
+      busyRef.current = false;
       setIsThinking(false);
     }
   }, [messages, activeTicketDraft]);
@@ -202,6 +235,7 @@ export const NeoAIProvider = ({ children }) => {
     <NeoAIContext.Provider
       value={{
         messages,
+        activeTicketDraft,
         isThinking,
         activeTrace,
         askNeoAI,

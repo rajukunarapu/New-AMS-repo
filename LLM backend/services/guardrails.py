@@ -131,16 +131,17 @@ def verify_and_ground_ticket_narrative(
                 if val:
                     valid_ticket_ids.add(str(val).strip().upper())
 
-    # Find ticket-like identifiers mentioned in the narrative
-    found_ids = set(re.findall(r'\b[A-Z]{2,6}\d{3,8}\b', clean_narrative))
-    if valid_ticket_ids and found_ids:
-        hallucinated_ids = [tid for tid in found_ids if tid.upper() not in valid_ticket_ids]
-        if hallucinated_ids:
-            for hid in hallucinated_ids:
-                clean_narrative = re.sub(rf'\b{re.escape(hid)}\b', '', clean_narrative)
-            clean_narrative = re.sub(r'\s{2,}', ' ', clean_narrative).strip()
-            if len(clean_narrative) < 20:
-                client_desc = f" for **{plan.get('client')}**" if plan.get("client") else ""
-                clean_narrative = f"Found **{count}** ticket(s) matching your request{client_desc}."
+    found_ids = {
+        value.upper() for value in re.findall(r"\b[A-Z]{2,8}[-_]?[0-9]{4,12}\b", clean_narrative, re.I)
+    }
+    stated_counts = {
+        int(value.replace(",", "")) for value in re.findall(
+            r"(?<![\w.])([0-9][0-9,]*)\*{0,2}\s+(?:matching\s+)?(?:tickets?|times|occurrences?|cases?|incidents?)\b",
+            clean_narrative, re.I,
+        )
+    }
+    allowed_counts = {count, len(sample_list)}
+    if not found_ids.issubset(valid_ticket_ids) or not stated_counts.issubset(allowed_counts):
+        return f"Found **{count}** matching tickets in the available AMS records."
 
     return clean_narrative

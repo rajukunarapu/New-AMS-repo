@@ -1,3 +1,4 @@
+import DraftSimilarTickets from "./DraftSimilarTickets";
 import React, { useState, useRef, useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import "../../Styles/NeoAIFullPage.css";
@@ -257,13 +258,14 @@ const NeoAIFullPage = ({ roleName }) => {
                     <div className="neoai-bot-card">
                       <FormattedMarkdown text={m.text || m.header} />
 
-                      {/* Single Ticket Detail Card displaying ALL Labels */}
-                      {m.data && Array.isArray(m.data) && m.data.length === 1 && (
+                      <DraftSimilarTickets message={m} />
+                        {/* Single Ticket Detail Card displaying ALL Labels */}
+                      {m.actionType !== "draft_similar" && m.data && Array.isArray(m.data) && m.data.length === 1 && (
                         <SingleTicketCard ticket={m.data[0]} />
                       )}
 
                       {/* Multi Ticket Table with View All Labels toggle */}
-                      {m.data && Array.isArray(m.data) && m.data.length > 1 && (
+                      {m.actionType !== "draft_similar" && m.data && Array.isArray(m.data) && m.data.length > 1 && (
                         <MultiTicketTable tickets={m.data} />
                       )}
                       {m.bullets && m.bullets.length > 0 && (

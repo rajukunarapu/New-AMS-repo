@@ -14,12 +14,14 @@ const getBaseUrl = () => {
  * @param {Object} [params.ticketDraft] - Active ticket draft if any
  * @param {Array} [params.history] - Chat history
  */
-export async function sendAIChatQuery({ username, message, bearerToken, sessionId, ticketDraft, history, screenshort }) {
+export async function sendAIChatQuery({ username, message, bearerToken, sessionId, ticketDraft, history, screenshort, draftAction, relatedTicketId }) {
   try {
     const baseUrl = getBaseUrl();
     const token = bearerToken || localStorage.getItem("token") || localStorage.getItem("jwt") || "";
 
     const payload = {
+      draft_action: draftAction || null,
+      related_ticket_id: relatedTicketId || null,
       username: username || localStorage.getItem("userEmail") || localStorage.getItem("email") || localStorage.getItem("neo_email") || "user@neovatic.com",
       message: message,
       Bearer: token,

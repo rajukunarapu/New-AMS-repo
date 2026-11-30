@@ -394,7 +394,7 @@ _PRIORITY_INSTRUCTION = (
     rf"|\b(?:set|make|mark)\s+(?:it|(?:this|the)\s+ticket)\s+(?:(?:to|as)\s+)?({_PRIORITY_VALUES})"
     rf"|\b({_PRIORITY_VALUES})(?=\s+(?:priority|(?:(?:open|closed|pending)\s+)?tickets?)\b)"
 )
-_QUERY_PRIORITY = rf"\bonly\s+({_PRIORITY_VALUES})|\b(p[1-4])\b"
+_QUERY_PRIORITY = rf"\bonly\s+({_PRIORITY_VALUES})|\b(p[1-4])s?\b"
 
 
 def extract_requested_priorities(

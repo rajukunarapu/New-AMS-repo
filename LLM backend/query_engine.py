@@ -736,7 +736,7 @@ def sanitize_and_enforce_intent(plan, user_question, meta):
             plan["semantic_keywords"] = []
         elif search:
             noise = re.sub(rf"\b(?:{_OPEN_TEXT}|{_STATUS_TERMS})\b", "", q_lower)
-            noise = re.sub(r"\bp[1-4]\b", "", noise)
+            noise = re.sub(r"\bp[1-4]s?\b", "", noise)
             if plan.get("detected_group_or_module") == "SAP-AI":
                 noise = re.sub(SAP_AI_NAME, "", noise)
             if plan.get("detected_priority"):
@@ -744,6 +744,19 @@ def sanitize_and_enforce_intent(plan, user_question, meta):
             for value in (group_val, plan.get("detected_client")):
                 if value:
                     noise = re.sub(r"(?<!\w)" + re.escape(str(value).lower()) + r"(?!\w)", "", noise)
+            client_name = plan.get("detected_client")
+            if client_name:
+                alias = str(client_name).split()[0].lower()
+                candidates = [
+                    client for client in meta.get("unique_clients", [])
+                    if client.lower().startswith(alias)
+                ]
+                if len(candidates) == 1:
+                    noise = re.sub(r"\bfor\s+" + re.escape(alias) + r"\b", "", noise)
+            if (plan.get("date_range") or {}).get("type"):
+                noise = re.sub(r"\b(?:last|previous|this|next|past|today|yesterday|tomorrow|"
+                               r"days?|weeks?|months?|years?|from|during|between|since|"
+                               r"before|after|s)\b", "", noise)
             structural = {
                 "show", "list", "find", "get", "give", "me", "the", "all", "tickets", "ticket",
                 "issues", "issue", "count", "how", "many", "break", "down", "breakdown", "by",
@@ -771,7 +784,7 @@ def sanitize_and_enforce_intent(plan, user_question, meta):
         plan["limit"] = int(lim_match.group(1))
 
     # 4. If user asked for recent / last / latest, sort descending by creation date
-    if any(w in q_lower for w in ["last", "latest", "recent"]):
+    if not plan.get("sort") and any(w in q_lower for w in ["last", "latest", "recent"]):
         plan["sort"] = {"field": "createddate", "direction": "desc"}
 
     # 5. If user asked to summarize / summary, set aggregation and clear structural words from semantic search
@@ -904,6 +917,100 @@ Respond ONLY with the JSON object. Do not include markdown code block syntax unl
         plan = heuristic_query_plan(user_question, meta, history=history)
 
     return sanitize_and_enforce_intent(plan, user_question, meta)
+
+
+def detect_date_range(user_question):
+    q_lower = user_question.lower()
+    # Comprehensive Dynamic Date Range Detection
+    date_info = {"type": None, "days_offset": None, "day_name": None, "start_date": None, "end_date": None}
+
+    # 1. N days ago / back (e.g. "15 days ago", "10 days back", "30 days ago")
+    ago_match = re.search(r'\b(\d{1,3})\s*days?\s*(?:ago|back)\b', q_lower)
+    if ago_match:
+        date_info["type"] = "days_ago"
+        date_info["days_offset"] = int(ago_match.group(1))
+
+    # 2. Last N days / past N days (e.g. "last 10 days", "past 15 days", "in the past 7 days")
+    elif re.search(r'\b(?:last|past|within\s+the\s+last|in\s+the\s+past)\s*(\d{1,3})\s*days?\b', q_lower):
+        m = re.search(r'\b(?:last|past|within\s+the\s+last|in\s+the\s+past)\s*(\d{1,3})\s*days?\b', q_lower)
+        date_info["type"] = "last_n_days"
+        date_info["days_offset"] = int(m.group(1))
+
+    # 3. Last month / previous month / earlier this month
+    elif "last month" in q_lower or "previous month" in q_lower:
+        date_info["type"] = "last_month"
+    elif "this month" in q_lower or "earlier this month" in q_lower:
+        date_info["type"] = "this_month"
+
+    # 4. Last week / previous week / this week / last 7 days / last 30 days / year
+    elif "last week" in q_lower or "previous week" in q_lower:
+        date_info["type"] = "last_week"
+    elif "this week" in q_lower:
+        date_info["type"] = "this_week"
+    elif "today" in q_lower:
+        date_info["type"] = "today"
+    elif "yesterday" in q_lower:
+        date_info["type"] = "yesterday"
+    elif "tomorrow" in q_lower:
+        date_info["type"] = "tomorrow"
+    elif "last year" in q_lower or "previous year" in q_lower:
+        date_info["type"] = "last_year"
+    elif "this year" in q_lower:
+        date_info["type"] = "this_year"
+
+    # 5. Weekday references (e.g. "last Thursday", "this Thursday", "since Monday", "since last Thursday")
+    elif re.search(r'\b(?:since\s+)?(?:last|this)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', q_lower):
+        w_match = re.search(r'\b(since\s+)?(?:last|this)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', q_lower)
+        is_since = bool(w_match.group(1))
+        d_name = w_match.group(2)
+        date_info["type"] = "since_weekday" if is_since else "specific_weekday"
+        date_info["day_name"] = d_name
+
+    # 6. Explicit date range & bounds (e.g. "between 1 September 2026 and 10 September 2026", "before 10 September 2026", "after 1 September 2026", "on 5 September 2026")
+    elif re.search(r'\b(?:between|from)\s+([A-Za-z0-9\s/,-]+?)\s+(?:and|to)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE):
+        r_match = re.search(r'\b(?:between|from)\s+([A-Za-z0-9\s/,-]+?)\s+(?:and|to)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE)
+        s_str = r_match.group(1).strip()
+        e_str = r_match.group(2).strip()
+        dt_s = parse_date_string(s_str)
+        dt_e = parse_date_string(e_str)
+        if dt_s or dt_e:
+            date_info["type"] = "date_range"
+            date_info["start_date"] = dt_s.strftime("%Y-%m-%d") if dt_s else None
+            date_info["end_date"] = dt_e.strftime("%Y-%m-%d") if dt_e else None
+
+    elif re.search(r'\b(?:before|prior\s+to|earlier\s+than)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE):
+        b_match = re.search(r'\b(?:before|prior\s+to|earlier\s+than)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE)
+        dt_b = parse_date_string(b_match.group(1).strip())
+        if dt_b:
+            date_info["type"] = "before_date"
+            date_info["target_date"] = dt_b.strftime("%Y-%m-%d")
+
+    elif re.search(r'\b(?:after|since|later\s+than)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE):
+        a_match = re.search(r'\b(?:after|since|later\s+than)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE)
+        dt_a = parse_date_string(a_match.group(1).strip())
+        if dt_a:
+            date_info["type"] = "after_date"
+            date_info["target_date"] = dt_a.strftime("%Y-%m-%d")
+
+    elif re.search(r'\b(?:on|created\s+on|dated)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE):
+        o_match = re.search(r'\b(?:on|created\s+on|dated)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE)
+        dt_o = parse_date_string(o_match.group(1).strip())
+        if dt_o:
+            date_info["type"] = "on_date"
+            date_info["target_date"] = dt_o.strftime("%Y-%m-%d")
+
+    elif re.search(r'\b(?:in|during|for)\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{4})\b', q_lower):
+        m_match = re.search(r'\b(?:in|during|for)\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{4})\b', q_lower)
+        month_names = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+        date_info["type"] = "month_year"
+        date_info["target_month"] = month_names.index(m_match.group(1).lower()) + 1
+        date_info["target_year"] = int(m_match.group(2))
+
+    elif re.search(r'\b(?:in|during|for)\s+(20\d{2})\b', q_lower):
+        y_match = re.search(r'\b(?:in|during|for)\s+(20\d{2})\b', q_lower)
+        date_info["type"] = "year_only"
+        date_info["target_year"] = int(y_match.group(1))
+    return date_info
 
 
 def heuristic_query_plan(user_question, meta, history=None):
@@ -1086,95 +1193,8 @@ def heuristic_query_plan(user_question, meta, history=None):
                     detected_group = normalize_group_name(g) or g
                     break
 
-    # Comprehensive Dynamic Date Range Detection
-    date_info = {"type": None, "days_offset": None, "day_name": None, "start_date": None, "end_date": None}
+    date_info = detect_date_range(user_question)
 
-    # 1. N days ago / back (e.g. "15 days ago", "10 days back", "30 days ago")
-    ago_match = re.search(r'\b(\d{1,3})\s*days?\s*(?:ago|back)\b', q_lower)
-    if ago_match:
-        date_info["type"] = "days_ago"
-        date_info["days_offset"] = int(ago_match.group(1))
-
-    # 2. Last N days / past N days (e.g. "last 10 days", "past 15 days", "in the past 7 days")
-    elif re.search(r'\b(?:last|past|within\s+the\s+last|in\s+the\s+past)\s*(\d{1,3})\s*days?\b', q_lower):
-        m = re.search(r'\b(?:last|past|within\s+the\s+last|in\s+the\s+past)\s*(\d{1,3})\s*days?\b', q_lower)
-        date_info["type"] = "last_n_days"
-        date_info["days_offset"] = int(m.group(1))
-
-    # 3. Last month / previous month / earlier this month
-    elif "last month" in q_lower or "previous month" in q_lower:
-        date_info["type"] = "last_month"
-    elif "this month" in q_lower or "earlier this month" in q_lower:
-        date_info["type"] = "this_month"
-
-    # 4. Last week / previous week / this week / last 7 days / last 30 days / year
-    elif "last week" in q_lower or "previous week" in q_lower:
-        date_info["type"] = "last_week"
-    elif "this week" in q_lower:
-        date_info["type"] = "this_week"
-    elif "today" in q_lower:
-        date_info["type"] = "today"
-    elif "yesterday" in q_lower:
-        date_info["type"] = "yesterday"
-    elif "tomorrow" in q_lower:
-        date_info["type"] = "tomorrow"
-    elif "last year" in q_lower or "previous year" in q_lower:
-        date_info["type"] = "last_year"
-    elif "this year" in q_lower:
-        date_info["type"] = "this_year"
-
-    # 5. Weekday references (e.g. "last Thursday", "this Thursday", "since Monday", "since last Thursday")
-    elif re.search(r'\b(?:since\s+)?(?:last|this)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', q_lower):
-        w_match = re.search(r'\b(since\s+)?(?:last|this)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', q_lower)
-        is_since = bool(w_match.group(1))
-        d_name = w_match.group(2)
-        date_info["type"] = "since_weekday" if is_since else "specific_weekday"
-        date_info["day_name"] = d_name
-
-    # 6. Explicit date range & bounds (e.g. "between 1 September 2026 and 10 September 2026", "before 10 September 2026", "after 1 September 2026", "on 5 September 2026")
-    elif re.search(r'\b(?:between|from)\s+([A-Za-z0-9\s/,-]+?)\s+(?:and|to)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE):
-        r_match = re.search(r'\b(?:between|from)\s+([A-Za-z0-9\s/,-]+?)\s+(?:and|to)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE)
-        s_str = r_match.group(1).strip()
-        e_str = r_match.group(2).strip()
-        dt_s = parse_date_string(s_str)
-        dt_e = parse_date_string(e_str)
-        if dt_s or dt_e:
-            date_info["type"] = "date_range"
-            date_info["start_date"] = dt_s.strftime("%Y-%m-%d") if dt_s else None
-            date_info["end_date"] = dt_e.strftime("%Y-%m-%d") if dt_e else None
-
-    elif re.search(r'\b(?:before|prior\s+to|earlier\s+than)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE):
-        b_match = re.search(r'\b(?:before|prior\s+to|earlier\s+than)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE)
-        dt_b = parse_date_string(b_match.group(1).strip())
-        if dt_b:
-            date_info["type"] = "before_date"
-            date_info["target_date"] = dt_b.strftime("%Y-%m-%d")
-
-    elif re.search(r'\b(?:after|since|later\s+than)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE):
-        a_match = re.search(r'\b(?:after|since|later\s+than)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE)
-        dt_a = parse_date_string(a_match.group(1).strip())
-        if dt_a:
-            date_info["type"] = "after_date"
-            date_info["target_date"] = dt_a.strftime("%Y-%m-%d")
-
-    elif re.search(r'\b(?:on|created\s+on|dated)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE):
-        o_match = re.search(r'\b(?:on|created\s+on|dated)\s+([A-Za-z0-9\s/,-]+)\b', user_question, re.IGNORECASE)
-        dt_o = parse_date_string(o_match.group(1).strip())
-        if dt_o:
-            date_info["type"] = "on_date"
-            date_info["target_date"] = dt_o.strftime("%Y-%m-%d")
-
-    elif re.search(r'\b(?:in|during|for)\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{4})\b', q_lower):
-        m_match = re.search(r'\b(?:in|during|for)\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{4})\b', q_lower)
-        month_names = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
-        date_info["type"] = "month_year"
-        date_info["target_month"] = month_names.index(m_match.group(1).lower()) + 1
-        date_info["target_year"] = int(m_match.group(2))
-
-    elif re.search(r'\b(?:in|during|for)\s+(20\d{2})\b', q_lower):
-        y_match = re.search(r'\b(?:in|during|for)\s+(20\d{2})\b', q_lower)
-        date_info["type"] = "year_only"
-        date_info["target_year"] = int(y_match.group(1))    # Reporter / Assignee / Group detection
     detected_reporter = None
     rep_match = re.search(r'\b(?:reported\s+by|created\s+by|reporter)\s*[:=]?\s*([A-Za-z0-9_\-\s\.]+)', user_question, re.IGNORECASE)
     if rep_match:
@@ -1762,13 +1782,15 @@ def execute_query_plan(tickets_data, plan):
         ascending = (sort_info.get("direction") == "asc")
         result = result.sort_values(by=sort_field, ascending=ascending)
 
+    total_matches = len(result)
     limit = plan.get("limit")
     if limit and isinstance(limit, int) and limit > 0:
         result = result.head(limit)
 
     summary_stats = {
         "initial_total": initial_count,
-        "filtered_count": len(result),
+        "filtered_count": total_matches,
+        "returned_count": len(result),
         "group_stats": group_stats.to_dict(orient="records") if group_stats is not None else None,
         "unique_clients_in_result": list(result["clientName"].dropna().unique()) if "clientName" in result.columns else [],
         "unique_statuses_in_result": list(result["ticketStatus"].dropna().unique()) if "ticketStatus" in result.columns else []
@@ -2075,7 +2097,12 @@ async def execute_planned_ticket_query(tickets_data, query_plan, user_question, 
     if not tickets_data:
         return "No ticket data is currently loaded. Please check AMS connection and refresh.", None
 
-    norm_tickets = [normalize_ticket_record(t) for t in tickets_data]
+    unique = {}
+    for ticket in tickets_data:
+        key = str(ticket.get("ticketNo") or ticket.get("ticketId") or "").strip().upper()
+        if key:
+            unique.setdefault(key, ticket)
+    norm_tickets = [normalize_ticket_record(t) for t in unique.values()]
     meta = get_dataset_metadata(norm_tickets)
 
     if not isinstance(query_plan, dict):
@@ -2084,6 +2111,9 @@ async def execute_planned_ticket_query(tickets_data, query_plan, user_question, 
     agg = query_plan.get("aggregation")
     is_count = (agg == "count")
     sem_search = query_plan.get("semantic_search") or query_plan.get("semantic_text_search")
+    date_range = query_plan.get("date_range")
+    if not isinstance(date_range, dict) or not date_range.get("type"):
+        date_range = detect_date_range(user_question)
 
     full_plan = {
         "intent": "counting" if is_count else (query_plan.get("intent") or "filtering"),
@@ -2095,7 +2125,7 @@ async def execute_planned_ticket_query(tickets_data, query_plan, user_question, 
         "detected_reporter": query_plan.get("reporter") or query_plan.get("detected_reporter"),
         "detected_assignee": query_plan.get("assignee") or query_plan.get("detected_assignee"),
         "detected_ticket_no": query_plan.get("ticket_no") or query_plan.get("detected_ticket_no"),
-        "date_range": query_plan.get("date_range") or {"type": None, "start_date": None, "end_date": None},
+        "date_range": date_range,
         "semantic_text_search": sem_search,
         "semantic_keywords": [w for w in re.findall(r'\w+', str(sem_search).lower())] if sem_search else [],
         "conversational_intent": "normal",
@@ -2103,12 +2133,34 @@ async def execute_planned_ticket_query(tickets_data, query_plan, user_question, 
         "group_by_field": query_plan.get("group_by_field"),
         "aggregation": agg if isinstance(agg, dict) else ({"function": "count", "field": "ticketNo"} if is_count else {"function": None, "field": None}),
         "comparison_clients": [c for c in meta.get("unique_clients", []) if c.lower() in user_question.lower()],
-        "sort": {"field": "createddate", "direction": "desc"},
+        "sort": query_plan.get("sort") if isinstance(query_plan.get("sort"), dict) else {"field": "createddate", "direction": "desc"},
         "limit": query_plan.get("limit"),
         "ambiguous_client_match": False,
         "clarification_question": None
     }
 
+    if date_range.get("type") and re.match(r"^(?:show|list|find|get|count|how many)\b", user_question.strip(), re.I) and not re.search(r"\b(?:these|those|them|same)\b", user_question, re.I):
+        fresh = heuristic_query_plan(user_question, meta)
+        full_plan.update(
+            detected_ticket_no=fresh.get("detected_ticket_no"),
+            detected_client=fresh.get("detected_client"),
+            detected_status_semantic=requested_ticket_status(user_question),
+            detected_priority=fresh.get("detected_priority"),
+            detected_group_or_module=fresh.get("detected_group_or_module"),
+            semantic_text_search=fresh.get("semantic_text_search"),
+            semantic_keywords=fresh.get("semantic_keywords") or [],
+        )
+
+    # Explicit standalone breakdowns must not inherit a prior ticket, client, or status.
+    breakdown = re.search(r"\b(?:break\s*down|breakdown|tickets? per)\b.*\b(?:by\s+)?(status|priority|module|client)\s*[?.!]*$", user_question, re.I)
+    if breakdown:
+        fresh = sanitize_and_enforce_intent({}, user_question, meta)
+        full_plan.update(
+            detected_ticket_no=None, detected_client=fresh.get("detected_client"),
+            detected_status_semantic=None, semantic_text_search=None, semantic_keywords=[],
+            detected_group_or_module=fresh.get("detected_group_or_module"),
+            group_by_field=_GROUP_BY_FIELDS[breakdown[1].lower()], limit=None,
+        )
     plan = sanitize_and_enforce_intent(full_plan, user_question, meta)
 
     if plan.get("ambiguous_client_match") and plan.get("clarification_question"):
@@ -2122,18 +2174,22 @@ async def execute_planned_ticket_query(tickets_data, query_plan, user_question, 
         if breakdown:
             return breakdown, df_filtered.to_dict(orient="records") if count else None
 
+    if is_count or plan.get("intent") == "counting":
+        total = summary_stats["filtered_count"]
+        return f"**{total}** matching tickets in the available AMS records.", df_filtered.to_dict(orient="records")
+
     # Use lightweight dynamic narrative generator to ensure varied, fresh, non-repetitive responses
     sample_records = df_filtered.head(5).to_dict(orient="records") if not df_filtered.empty else []
     try:
         from services.chat_orchestrator import generate_dynamic_query_narrative
-        natural_answer = await generate_dynamic_query_narrative(user_question, query_plan, count, summary_stats, sample_records)
+        natural_answer = await generate_dynamic_query_narrative(user_question, query_plan, summary_stats["filtered_count"], summary_stats, sample_records)
     except Exception as synth_err:
         print(f"[QueryEngine] Dynamic narrative synthesis fallback: {synth_err}")
         natural_answer = await generate_natural_response(user_question, plan, summary_stats, df_filtered, history=history)
 
     # Post-generation fact-checking & grounding guardrail
     from services.guardrails import verify_and_ground_ticket_narrative
-    natural_answer = verify_and_ground_ticket_narrative(natural_answer, count, sample_records, query_plan)
+    natural_answer = verify_and_ground_ticket_narrative(natural_answer, summary_stats["filtered_count"], sample_records, query_plan)
 
     records_out = df_filtered.to_dict(orient="records") if not df_filtered.empty else None
     return natural_answer, records_out
@@ -2168,7 +2224,7 @@ async def process_ticket_query(tickets_data, user_question, history=None):
 
     sample_records = df_filtered.head(5).to_dict(orient="records") if not df_filtered.empty else []
     from services.guardrails import verify_and_ground_ticket_narrative
-    natural_answer = verify_and_ground_ticket_narrative(natural_answer, len(df_filtered), sample_records, plan)
+    natural_answer = verify_and_ground_ticket_narrative(natural_answer, summary_stats["filtered_count"], sample_records, plan)
 
     # Return records as list of dicts for frontend response
     records_out = df_filtered.to_dict(orient="records") if not df_filtered.empty else None

@@ -98,6 +98,7 @@ export const NeoAIProvider = ({ children }) => {
   const askNeoAI = useCallback(async (questionText, attachedFile = null, draftAction = null, relatedTicketId = null) => {
     if (busyRef.current || !draftReady.current) return;
     busyRef.current = true;
+    const sessionId = sessionRef.current;
     const userTypedText = (questionText || "").trim();
     const cleanUserText = userTypedText.replace(/^(?:\[\s*Attached\s+file:[^\]]*\]|Attached\s+file:[^\n]*)\s*/i, "").trim();
  
@@ -112,6 +113,7 @@ export const NeoAIProvider = ({ children }) => {
       }
     }
  
+    if (sessionRef.current !== sessionId) return;
     const promptText = cleanUserText || (attachedFileName ? "[Screenshot Attached]" : "");
     const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
  
@@ -157,7 +159,7 @@ export const NeoAIProvider = ({ children }) => {
  
       const res = await sendAIChatQuery({
         username,
-        sessionId: sessionRef.current,
+        sessionId,
         draftAction, relatedTicketId,
         message: cleanUserText || (screenshotDataUrl ? "[Screenshot Attached]" : ""),
         bearerToken: token,
@@ -166,6 +168,7 @@ export const NeoAIProvider = ({ children }) => {
         screenshort: screenshotDataUrl,
       });
  
+      if (sessionRef.current !== sessionId) return;
       if (res.success && ["ticket_created", "ticket_cancelled"].includes(res.actionType)) {
         setActiveTicketDraft(null);
       } else if (res.ticketDraft) {
@@ -197,6 +200,7 @@ export const NeoAIProvider = ({ children }) => {
         lastCall: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
       }));
     } catch (err) {
+      if (sessionRef.current !== sessionId) return;
       console.error("Error asking NeoAI:", err);
       const errorMsg = {
         id: Date.now() + 1,
@@ -208,12 +212,16 @@ export const NeoAIProvider = ({ children }) => {
       };
       setMessages((prev) => [...prev, errorMsg]);
     } finally {
-      busyRef.current = false;
-      setIsThinking(false);
+      if (sessionRef.current === sessionId) {
+        busyRef.current = false;
+        setIsThinking(false);
+      }
     }
   }, [messages, activeTicketDraft]);
  
   const resetChat = useCallback(() => {
+    sessionRef.current = crypto.randomUUID();
+    busyRef.current = false;
     setMessages([]);
     setActiveTicketDraft(null);
     setIsThinking(false);
@@ -223,6 +231,8 @@ export const NeoAIProvider = ({ children }) => {
   }, []);
  
   const loadConversation = useCallback((newMessages) => {
+    sessionRef.current = crypto.randomUUID();
+    busyRef.current = false;
     const list = Array.isArray(newMessages) ? newMessages : [];
     setMessages(list);
     setIsThinking(false);

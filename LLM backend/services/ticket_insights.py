@@ -36,6 +36,15 @@ _ASSIGNED_FOLLOWUP = re.compile(
     r"(?:(?:an? |assigned )*(?:consultants?|consutants?|assignees?)|assigned (?:ones|tickets?))[?.!]*$",
     re.I,
 )
+_WHO_ASSIGNED = re.compile(
+    r"(?:who (?:is|are|got|was|were) assigned to|assignees? for|"
+    r"who (?:is|are|was|were) (?:the )?assigned consultants? (?:to|for)) "
+    r"(?:these|those)(?: tickets| results)?[?.!]*", re.I,
+)
+_RESULT_STATUS_COUNT = re.compile(
+    r"(?:how many of|count) (?:these|those)(?: tickets| results)? "
+    r"(?:are |were )?(open|closed|resolved|pending|in progress)[?.!]*", re.I,
+)
 _ASSIGNMENT_RANK = re.compile(
     r"\b(?:which consultant|who|rank consultants|consultant workload|tickets per consultant)\b"
     r".*\b(?:assigned|assignment|workload|most|number of tickets|per consultant)\b"
@@ -48,7 +57,8 @@ _rank_contexts = OrderedDict()
 
 _RESOLUTION_QUERY = re.compile(
     r"\b(?:these|those|they|their|them)\b.*\b(?:resolution|solution|fix|root cause|outcome)s?\b"
-    r"|\b(?:resolution|solution|fix|root cause|outcome)s?\b.*\b(?:these|those|their|them)\b", re.I,
+    r"|\b(?:resolution|solution|fix|root cause|outcome)s?\b.*\b(?:these|those|their|them)\b"
+    r"|\bhow (?:were|was|are|did)\b.*\b(?:these|those|they|them)\b.*\b(?:resolved|fixed|resolve|fix)\b", re.I,
 )
 _ALL_CLIENTS = re.compile(r"^(?:i want |show(?: me)? |search |what about )?(?:these |those |tickets |results )?(?:across |for |from )?all (?:the )?clients[?.!]*$", re.I)
 _TERMINAL = {"closed", "resolved", "completed"}
@@ -63,20 +73,24 @@ class SearchContext:
     expires: float
     client: str | None = None
     status: str | None = None
+    structured: bool = False
+    ambiguous: bool = False
 
 
 _sessions: OrderedDict[tuple[str, str], SearchContext] = OrderedDict()
 
 
 def ticket_insight_intent(message: str, *, active_draft: bool = False) -> str | None:
-    text = message.strip()
+    text = message.strip().strip('"“”').strip()
+    if not active_draft and _RESULT_STATUS_COUNT.fullmatch(text):
+        return "result_status_count"
     if not active_draft and _RESOLUTION_QUERY.search(text):
         return "resolution_followup"
     if not active_draft and _ALL_CLIENTS.fullmatch(text):
         return "all_clients_followup"
     if _RANK_NEXT.fullmatch(text) and not active_draft:
         return "assignment_rank_followup"
-    if re.fullmatch(r"(?:who (?:is|got|was) assigned to|assignees? for) (?:these|those)(?: tickets| results)?[?.!]*", text, re.I):
+    if _WHO_ASSIGNED.fullmatch(text):
         return "assigned_followup"
     if _ASSIGNMENT_RANK.search(text):
         return "assignment_rank"
@@ -141,8 +155,9 @@ def _year(row):
     return str(date.year) if date else None
 
 
-def _remember(key, topic, rows, client=None, status=None):
-    _sessions[key] = SearchContext(topic, tuple(_key(row) for row in rows), time.monotonic() + 1800, client, status)
+def _remember(key, topic, rows, client=None, status=None, *, structured=False, ambiguous=False):
+    references = tuple(dict.fromkeys(ref for row in rows if (ref := _key(row))))
+    _sessions[key] = SearchContext(topic, references, time.monotonic() + 1800, client, status, structured, ambiguous)
     _sessions.move_to_end(key)
     while len(_sessions) > 1000:
         _sessions.popitem(last=False)
@@ -154,6 +169,26 @@ def _context(key):
         return state
     _sessions.pop(key, None)
     return None
+
+
+def remember_query_results(email, session_id, rows):
+    _remember((email, session_id or ""), "", rows or [], structured=True, ambiguous=rows is None)
+
+
+def previous_result_scope(email, session_id, tickets):
+    state = _context((email, session_id or ""))
+    if not state or state.ambiguous:
+        return None
+    visible = {_key(row): row for row in tickets}
+    return [visible[ref] for ref in state.result_ids if ref in visible]
+
+
+def references_previous_results(text):
+    return bool(re.search(
+        r"\b(?:(?:these|those) (?:tickets|results)|(?:these|those) (?:ones|cases)|"
+        r"(?:of|among) (?:these|those|them)|among the results|"
+        r"tickets (?:support|supporting|behind) (?:the )?most common issue)\b", text, re.I,
+    ))
 
 
 def _topic(text, state):
@@ -187,10 +222,12 @@ def _solver(row):
     return value if value and "@" not in value and not value.isdecimal() else None
 
 
-async def _workflow(ams, row):
+async def _workflow(ams, row, *, raise_on_error=False):
     try:
         response = await ams.get_ticket_steps(_key(row), timeout=8)
     except Exception:
+        if raise_on_error:
+            raise
         return []
     if isinstance(response, dict):
         response = next((response[key] for key in ("data", "result", "steps") if isinstance(response.get(key), list)), [])
@@ -218,7 +255,7 @@ def _evidence(row, steps):
 
 async def _compare(ams, rows, draft, *, include_workflow=True):
     steps = await asyncio.gather(*(_workflow(ams, row) for row in rows)) if include_workflow else [[] for row in rows]
-    records = [_evidence(row, workflow) for row, workflow in zip(rows, steps)]
+    records = [{**_project_ticket(row, []), **_evidence(row, workflow)} for row, workflow in zip(rows, steps)]
     lines = ["### AMS ticket evidence"]
     for record in records:
         lines.extend(["", f"**{_markdown(record['ticketNo'])}**"])
@@ -352,6 +389,7 @@ def _clusters(rows, draft):
 
 
 async def _assignment_ranking(ams, text, tickets, state, key, draft, followup=False):
+    scoped = False
     if followup:
         saved = _rank_contexts.get(key)
         if not saved or saved[2] <= time.monotonic():
@@ -369,12 +407,14 @@ async def _assignment_ranking(ams, text, tickets, state, key, draft, followup=Fa
         selected = [row for row in selected if _status(row) in _OPEN_STATUSES]
     details = await _details(ams)
     groups = {}
-    unknown = 0
+    records = []
+    unknown = []
     for row in selected:
         record = _project_ticket(row, details)
+        records.append(record)
         name = record["assignee"]
         if not name:
-            unknown += 1
+            unknown.append(_markdown(_key(row)))
             continue
         person = name.casefold()
         groups.setdefault(person, {"name": name, "ids": []})["ids"].append(_key(row))
@@ -386,8 +426,10 @@ async def _assignment_ranking(ams, text, tickets, state, key, draft, followup=Fa
     if len(_rank_contexts) > 1000:
         _rank_contexts.pop(next(iter(_rank_contexts)))
     scope = "open tickets" if open_only else "tickets"
-    lines = [f"Consultant assignment counts across {len(selected)} accessible {scope}.",
-             f"{unknown} tickets have missing, unnamed, or conflicting assignees."]
+    lines = [f"Consultant assignment counts across {len(selected)} accessible {scope}."]
+    lines.append(f"{len(unknown)} tickets have missing, unnamed, or conflicting assignees.")
+    if unknown:
+        lines.append(f"**No confirmed assignee** — {', '.join(unknown)}")
     if details is None:
         lines.append("AMS assignment details are temporarily unavailable; only direct ticket assignments could be counted.")
     if followup:
@@ -401,13 +443,21 @@ async def _assignment_ranking(ams, text, tickets, state, key, draft, followup=Fa
         lines.append(f"- **{_markdown(entry['name'])}**: {len(entry['ids'])} assigned tickets ({refs})")
     if not ordered:
         lines.append("No named consultant assignment could be established for these tickets.")
-    return _reply("\n\n".join(lines), draft)
+    return _reply("\n\n".join(lines), draft, records if scoped else None)
 
 
 async def handle_ticket_insight(ams: AMSApi, text, *, intent, username, session_id, draft):
-    if not _config_enabled("AMS_SIMILAR_TICKETS_ENABLED"):
+    prior = _context((username.strip().casefold(), session_id or ""))
+    structured_followup = prior and prior.structured and (
+        intent in {"followup", "assigned_followup", "resolution_followup", "assignment_rank_followup"}
+        or intent == "assignment_rank" and _RESULT_REFERENCE.search(text)
+    )
+    scoped_count = intent == "result_status_count"
+    if not (structured_followup or scoped_count) and not _config_enabled("AMS_SIMILAR_TICKETS_ENABLED"):
         return _reply("Similar-ticket tools are disabled.", draft, success=False)
-    email, role, tickets = await load_verified_ticket_scope(ams, username)
+    email, role, tickets = await load_verified_ticket_scope(
+        ams, username, require_customer_opt_in=not (structured_followup or scoped_count),
+    )
     if role == "restricted" or (role == "customer" and intent in {"experts", "recurrence", "clusters", "stats", "compare_groups", "assigned_followup", "assignment_rank", "assignment_rank_followup"}):
         return _reply("This ticket insight is restricted for your AMS account.", draft, success=False)
     if intent == "clusters" and role != "lead":
@@ -415,14 +465,28 @@ async def handle_ticket_insight(ams: AMSApi, text, *, intent, username, session_
     tickets = list({_key(row): row for row in tickets if _key(row)}.values())
     key = (email, session_id or "")
     state = _context(key)
+    if scoped_count:
+        previous = previous_result_scope(email, session_id, tickets)
+        if previous is None:
+            return _reply("Which ticket results should I use? Run a search or identify the ticket set.", draft)
+        status = normalize_ticket_status(_RESULT_STATUS_COUNT.fullmatch(text.strip().strip('"“”').strip())[1])
+        selected = [row for row in previous if (_status(row) in _OPEN_STATUSES if status == "open" else _status(row) == status)]
+        remember_query_results(email, session_id, selected)
+        return _reply(f"**{len(selected)} of {len(previous)}** accessible tickets from your last results are {status.replace('_', ' ')}.", draft, selected)
+    if structured_followup and state and state.ambiguous:
+        return _reply("The last answer used more than one ticket set. Which set should I use?", draft)
+    if structured_followup and (not state or not state.result_ids):
+        return _reply("Your last query returned no matching tickets.", draft, [])
     if intent == "resolution_followup":
         if not state or not state.result_ids:
             return _reply("Run a ticket search first so I know which tickets to check.", draft)
-        selected = [row for row in tickets if _key(row) in state.result_ids]
-        response = await _compare(ams, selected, draft, include_workflow=role != "customer")
+        selected = previous_result_scope(email, session_id, tickets)
+        checked = selected[:10] if state.structured else selected
+        response = await _compare(ams, checked, draft, include_workflow=role != "customer")
         documented = sum(bool(row.get("resolution")) for row in response.data or [])
+        coverage = f"{len(checked)} of {len(selected)} accessible" if len(checked) < len(selected) else str(len(checked))
         response.response = (
-            f"Checked {len(selected)} tickets from your last results. "
+            f"Checked {coverage} tickets from your last results. "
             f"{documented} have a documented resolution in the available AMS evidence.\n\n"
             + response.response
         )
@@ -432,6 +496,8 @@ async def handle_ticket_insight(ams: AMSApi, text, *, intent, username, session_
             return _reply("Run a ticket search first so I know which issue to search across clients.", draft)
         if role == "customer":
             return _reply("Your account can search only your AMS organization.", draft, success=False)
+        if state.structured:
+            return _reply("To rerun the ticket search across clients, include the filters to keep, such as the date range.", draft)
         topic = state.topic
         scoped = tickets
         if state.status:
@@ -451,20 +517,37 @@ async def handle_ticket_insight(ams: AMSApi, text, *, intent, username, session_
         )
     if intent == "assigned_followup":
         if not state or not state.result_ids:
-            return _reply("Run a similar-ticket search with results first, then ask which have assigned consultants.", draft)
+            return _reply("Run a ticket search first, then ask which results have assigned consultants.", draft)
         current = {_key(row): row for row in tickets}
         details = await _details(ams)
         records = [
             _project_ticket(current[ref], details)
             for ref in state.result_ids if ref in current
         ]
+        if _WHO_ASSIGNED.fullmatch(text.strip()) and state.structured:
+            by_consultant = {}
+            for row in records:
+                if name := row["assignee"]:
+                    label, refs = by_consultant.setdefault(name.casefold(), (name, []))
+                    refs.append(_markdown(row["ticketNo"]))
+            lines = [f"Checked consultant assignments for **{len(records)}** accessible tickets from your last results."]
+            for label, refs in by_consultant.values():
+                lines.append(f"- **{_markdown(label)}** — {', '.join(refs)}")
+            unknown = sum(not row["assignee"] for row in records)
+            if unknown:
+                refs = ", ".join(_markdown(row["ticketNo"]) for row in records if not row["assignee"])
+                lines.append(f"**No confirmed assignee ({unknown})** — {refs}")
+            if details is None:
+                lines.append("AMS assignment details are temporarily unavailable. Only direct assignments could be checked.")
+            return _reply("\n\n".join(lines), draft, records)
         assigned = [row for row in records if row["assignee"] or row["assignment_note"] == "Assignment recorded, but assignee name not available"]
         if not assigned:
             message = "AMS did not return a confirmed assignment for the available results."
             if details is None:
                 message = "AMS ticket details are temporarily unavailable, so assignment could not be fully checked."
             return _reply(message, draft, [])
-        _remember(key, state.topic, [current[_key(row)] for row in assigned], state.client, state.status)
+        _remember(key, state.topic, [current[_key(row)] for row in assigned], state.client, state.status,
+                  structured=state.structured)
         return _reply(_render(assigned), draft, assigned)
 
     if intent == "compare_tickets":
@@ -487,7 +570,7 @@ async def handle_ticket_insight(ams: AMSApi, text, *, intent, username, session_
     if intent == "followup":
         follow = _FOLLOWUP.fullmatch(text.strip())
         if not state:
-            return _reply("Run a similar-ticket search first so I know which results you mean.", draft)
+            return _reply("Run a ticket search first so I know which results you mean.", draft)
         ordinal, status, client = follow.groups()
         if ordinal:
             position = int(ordinal) if ordinal.isdecimal() else ("first", "second", "third", "fourth", "fifth").index(ordinal.lower()) + 1
@@ -495,6 +578,17 @@ async def handle_ticket_insight(ams: AMSApi, text, *, intent, username, session_
                 return _reply(f"Your last search returned {len(state.result_ids)} results. There is no result at position {position}.", draft)
             row = next((row for row in tickets if _key(row) == state.result_ids[position - 1]), None)
             return await _compare(ams, [row], draft, include_workflow=role != "customer") if row else _reply("That result is no longer available in your AMS ticket list.", draft)
+        if state.structured:
+            if client:
+                return _reply("To repeat a filtered ticket query for another client, include its filters and the client name.", draft)
+            requested = normalize_ticket_status(status)
+            previous = previous_result_scope(email, session_id, tickets)
+            selected = [
+                row for row in previous
+                if (_status(row) in _OPEN_STATUSES if requested == "open" else _status(row) == requested)
+            ]
+            remember_query_results(email, session_id, selected)
+            return _reply(f"**{len(selected)}** {requested} tickets from your last results.", draft, selected)
         topic = state.topic
         client_filter, status_filter = state.client, state.status
         if client:

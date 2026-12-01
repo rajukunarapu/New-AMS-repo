@@ -20,6 +20,9 @@
         <!-- AMS Backend Configuration (Default Port 91) -->
         <environmentVariable name="AMS_PORT" value="91" />
         <environmentVariable name="AMS_BASE_URL" value="http://localhost:91" />
+        <!-- Read-only chat analysis rollout. Values are off, shadow, and on. -->
+        <environmentVariable name="AMS_CHAT_ANALYSIS_MODE" value="on" />
+        <environmentVariable name="AMS_CHAT_SLA_READERS" value="" />
         <environmentVariable name="AMS_SIMILAR_TICKETS_ENABLED" value="false" />
         <environmentVariable name="AMS_SIMILAR_TICKETS_MODE" value="pinecone" />
         <environmentVariable name="PINECONE_INDEX_HOST" value="" />

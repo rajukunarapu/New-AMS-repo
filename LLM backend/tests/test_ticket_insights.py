@@ -301,3 +301,155 @@ def test_new_date_question_discards_old_ticket_and_client():
             rows, stale, "Show yesterday's SAP-AI tickets"
         ))
     assert len(result) == 1 and result[0]["ticketNo"] == "TEST9009"
+
+
+@pytest.mark.parametrize("mode", ["off", "shadow", "on"])
+def test_date_lookup_to_consultants_and_status_is_scoped(ams_fixture, monkeypatch, mode):
+    from query_engine import parse_date_range
+
+    start, end = parse_date_range({"type": "last_month"})
+    rows = [
+        {"ticketNo": "ATG2608001", "clientName": "ATG", "status": "Open",
+         "reportedon": end.isoformat(), "assignee": "Priya"},
+        {"ticketNo": "ATG2608002", "clientName": "ATG", "status": "Closed",
+         "reportedon": start.isoformat()},
+        {"ticketNo": "ATG2608003", "clientName": "ATG", "status": "Closed",
+         "reportedon": "2020-01-01", "assignee": "Outside Scope"},
+    ]
+    ams_fixture.get_tickets.return_value = rows
+    ams_fixture.get_ticket_details.return_value = [{"ticketNo": "ATG2608002", "consultantName": "Anil"}]
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", mode)
+    monkeypatch.setenv("AMS_SIMILAR_TICKETS_ENABLED", "false")
+    monkeypatch.setattr("services.chat_service.AMSApi", lambda **kwargs: ams_fixture)
+    monkeypatch.setattr("services.chat_orchestrator._call_llm", AsyncMock(return_value=None))
+
+    async def run():
+        async def ask(message, session="lookup-" + mode, email="person@neovatic.com"):
+            return await ChatService.process_chat(ChatRequest(
+                username=email, Bearer=_token(email), message=message, session_id=session,
+            ))
+
+        first = await ask("tickets which are reported last month")
+        assert first.count == 2
+        people = await ask("who are the assigned consultants to these tickets")
+        assert "Priya" in people.response and "Anil" in people.response
+        assert "Outside Scope" not in people.response
+        assert {row["ticketNo"] for row in people.data} == {"ATG2608001", "ATG2608002"}
+        count = await ask("How many of these tickets are closed?")
+        assert "**1 of 2**" in count.response
+        assert [row["ticketNo"] for row in count.data] == ["ATG2608002"]
+        ams_fixture.get_ticket_steps.return_value = [{"status": "Closed", "resolutionNotes": "Reset the session"}]
+        evidence = await ask("How were these tickets resolved?")
+        assert "Reset the session" in evidence.response
+        ams_fixture.get_ticket_steps.assert_awaited_once_with("ATG2608002", timeout=8)
+        ams_fixture.get_tickets.return_value = rows[2:]
+        missing = await ask("Who is assigned to these tickets?")
+        assert "Outside Scope" not in missing.response
+        isolated = await ask("How many of these tickets are closed?", session="separate-" + mode)
+        assert "Which ticket results should I use?" in isolated.response
+
+    asyncio.run(run())
+
+
+def test_planner_results_feed_assignment_and_ambiguous_sets_ask_for_scope(ams_fixture, monkeypatch):
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", "on")
+    monkeypatch.setattr("services.chat_service.AMSApi", lambda **kwargs: ams_fixture)
+    ams_fixture.get_tickets.return_value[0]["assignee"] = "Priya"
+    routing = AsyncMock(side_effect=[
+        '{"action":"QUERY_TICKETS","analysis_plan":{"steps":[{"operation":"count","status":"Closed"},{"operation":"records","source":1,"field":"ticketStatus"}]}}',
+        '{"action":"QUERY_TICKETS","analysis_plan":{"steps":[{"operation":"count","status":"Closed"},{"operation":"count","status":"Open"},{"operation":"compare","left":1,"right":2}]}}',
+    ])
+    monkeypatch.setattr("services.chat_orchestrator._call_llm", routing)
+
+    async def run():
+        async def ask(message):
+            return await ChatService.process_chat(ChatRequest(
+                username="person@neovatic.com", Bearer=_token("person@neovatic.com"),
+                message=message, session_id="planner-handoff",
+            ))
+
+        await ask("Count closed tickets and show their statuses")
+        assert "Priya" in (await ask("Who is assigned to these tickets?")).response
+        await ask("Compare the number of closed tickets and the number of open tickets")
+        assert "more than one ticket set" in (await ask("Who is assigned to these tickets?")).response
+
+    asyncio.run(run())
+
+
+def test_customer_cannot_read_consultant_details_from_standard_query_context(ams_fixture, monkeypatch):
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", "off")
+    monkeypatch.setenv("AMS_RAG_CUSTOMERS_ENABLED", "false")
+    monkeypatch.setattr("services.chat_service.AMSApi", lambda **kwargs: ams_fixture)
+    monkeypatch.setattr("services.chat_orchestrator._call_llm", AsyncMock(return_value=None))
+
+    async def run():
+        async def ask(message):
+            email = "customer@example.com"
+            return await ChatService.process_chat(ChatRequest(
+                username=email, Bearer=_token(email), message=message, session_id="customer-lookup",
+            ))
+        assert (await ask("Show all tickets")).count == 1
+        answer = await ask("Who is assigned to these tickets?")
+        assert "restricted" in answer.response
+        ams_fixture.get_ticket_details.assert_not_awaited()
+
+    asyncio.run(run())
+
+
+def test_consultants_with_unconfirmed_ids_then_zero_closed_count(ams_fixture, monkeypatch):
+    from services.ticket_insights import remember_query_results
+
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", "off")
+    monkeypatch.setenv("AMS_SIMILAR_TICKETS_ENABLED", "false")
+    monkeypatch.setattr("services.chat_service.AMSApi", lambda **kwargs: ams_fixture)
+    rows = [
+        {"ticketNo": f"ATG2608{index:03}", "clientName": "ATG", "status": "Assigned",
+         "assignee": "Priya" if index < 17 else None}
+        for index in range(1, 26)
+    ]
+    rows.append({"ticketNo": "ATG2608999", "clientName": "ATG", "status": "Closed"})
+    ams_fixture.get_tickets.return_value = rows
+    remember_query_results("person@neovatic.com", "assignment-coverage", rows[:25])
+
+    async def run():
+        async def ask(message):
+            return await ChatService.process_chat(ChatRequest(
+                username="person@neovatic.com", Bearer=_token("person@neovatic.com"),
+                message=message, session_id="assignment-coverage",
+            ))
+        answer = await ask(
+            "Who are the assigned consultants to these tickets? Show each consultant’s ticket IDs "
+            "and say which tickets have no confirmed assignee."
+        )
+        assert answer.count == 25
+        assert "9 tickets have missing" in answer.response
+        assert all(row["ticketNo"] in answer.response for row in rows[:25])
+        assert "ATG2608999" not in answer.response
+        count = await ask("“How many of these tickets are closed?”")
+        assert "**0 of 25**" in count.response
+        assert count.data == []
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("question", [
+    "give me all the tickets which are having status WCA",
+    "what are the high priority tickets which are paused from client side or customer awaiting",
+    "what are the high priority tickets which are from client side or customer awaiting",
+])
+def test_customer_waiting_status_phrasings(question):
+    from query_engine import requested_ticket_status, execute_query_plan, normalize_ticket_record
+
+    status = requested_ticket_status(question)
+    assert status == "waiting_for_customer"
+    rows = [
+        {"ticketNo": "ATG2608001", "status": "WCA: Awaiting User Input", "priority": "High (Business Impacted)"},
+        {"ticketNo": "ATG2608002", "status": "WCA: On hold", "priority": "Medium"},
+        {"ticketNo": "ATG2608003", "status": "Assigned", "priority": "High"},
+    ]
+    plan = {"detected_status_semantic": status}
+    if "high priority" in question:
+        plan["detected_priority"] = "High"
+    frame, _ = execute_query_plan([normalize_ticket_record(row) for row in rows], plan)
+    expected = {"ATG2608001"} if "high priority" in question else {"ATG2608001", "ATG2608002"}
+    assert set(frame.ticketNo) == expected

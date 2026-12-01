@@ -282,6 +282,26 @@ class SLATracker:
         cls.delete_ticket(ticket_id, db_path)
 
     @classmethod
+    def read_ticket_states(cls, ticket_ids: List[str]) -> List[Dict[str, Any]]:
+        """Read only the requested SLA fields without creating or modifying the store."""
+        from pathlib import Path
+
+        if not ticket_ids:
+            return []
+        path = os.getenv("SLA_DB_PATH") or get_default_db_path()
+        uri = Path(path).resolve().as_uri() + "?mode=ro"
+        connection = sqlite3.connect(uri, uri=True, timeout=3)
+        connection.row_factory = sqlite3.Row
+        try:
+            placeholders = ",".join("?" for _ in ticket_ids)
+            return [dict(row) for row in connection.execute(
+                "SELECT ticket_id, sla_status, sla_deadline, last_sent_at FROM sla_tracker "
+                f"WHERE UPPER(ticket_id) IN ({placeholders})", ticket_ids,
+            )]
+        finally:
+            connection.close()
+
+    @classmethod
     def get_all(cls, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
         """Fetches all tracked SLA rows."""
         target_path = resolve_db_path(db_path)

@@ -228,7 +228,7 @@ def _project_ticket(ticket: dict, details: Optional[list[dict]]) -> dict[str, An
     return {
         "ticketNo": _value(ticket, "ticketNo", "ticketId"),
         "clientName": _value(ticket, "clientName"),
-        "typeofticket": _value(ticket, "typeofticket", "typeOfTicket", "ticketType"),
+        "typeofticket": _value(ticket, "typeofticket", "typeOfTicket", "typeofTicket", "ticketType"),
         "priority": _value(ticket, "priority"),
         "description": (_description(ticket) or "")[:300] or None,
         "title": _clean_text(_value(ticket, "title", "ticketTitle"))[:160] or None,

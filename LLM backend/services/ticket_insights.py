@@ -110,10 +110,10 @@ def _config_enabled(name):
     return os.getenv(name, "").strip().lower() in {"1", "true", "yes"}
 
 
-async def load_verified_ticket_scope(ams, username, *, require_customer_opt_in=True):
+async def load_verified_ticket_scope(ams, username=None, *, require_customer_opt_in=True):
     rows = await ams.get_tickets(timeout=10)
     email = _ams_confirmed_email(ams.token or "")
-    if not email or email != username.strip().casefold():
+    if not email or (username is not None and email != username.strip().casefold()):
         raise AMSUnauthorized("AMS identity could not be verified.")
     domain = email.rsplit("@", 1)[-1]
     if domain == "neovatic.com" or email in {"sla@admin.com", "admin@admin.com"}:

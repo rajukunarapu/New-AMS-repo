@@ -3,12 +3,20 @@ routers/tickets.py - Direct AMS Ticket management and Routing endpoints (Async).
 """
  
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, Header, HTTPException, Query, status
+import logging
+
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from ams_api import AMSApi, AMSUnauthorized
 from Module_Router import assign_group, GROUPS
-from models.schemas import TicketCreateRequest, RouteModuleRequest, RouteModuleResponse, normalize_ticket_type
+from models.schemas import SimilarTicketsRequest, TicketCreateRequest, RouteModuleRequest, RouteModuleResponse, normalize_ticket_type
+from services.similar_ticket_service import _clean_text, _project_ticket, _rank_available, _ticket_keys, _value
+from services.ticket_insights import load_verified_ticket_scope
  
 router = APIRouter(prefix="/api", tags=["Tickets & AMS Management"])
+logger = logging.getLogger(__name__)
+bearer_auth = HTTPBearer(auto_error=False)
  
  
 def _get_ams_client(authorization: Optional[str] = None, email: Optional[str] = None) -> AMSApi:
@@ -17,6 +25,55 @@ def _get_ams_client(authorization: Optional[str] = None, email: Optional[str] = 
         token = authorization.replace("Bearer ", "").strip()
         ams.token = token
     return ams
+
+
+@router.post(
+    "/tickets/similar",
+    summary="Find similar AMS tickets by description",
+    description="Accepts an AMS ticket payload and returns ranked matches within the caller's ticket scope.",
+)
+async def find_similar_tickets(
+    ticket: SimilarTicketsRequest,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_auth),
+    limit: int = Query(5, ge=1, le=50),
+):
+    if not credentials or not credentials.credentials.strip():
+        raise HTTPException(status_code=401, detail="AMS Bearer token is required.")
+
+    description = _clean_text(ticket.description)
+    if not description:
+        raise HTTPException(status_code=422, detail="Ticket description must not be blank.")
+
+    ams = AMSApi()
+    ams.token = credentials.credentials.strip()
+    try:
+        _, role, rows = await load_verified_ticket_scope(ams)
+    except AMSUnauthorized as err:
+        raise HTTPException(status_code=401, detail=str(err)) from err
+    except (httpx.HTTPError, ValueError) as err:
+        if isinstance(err, httpx.HTTPStatusError) and err.response.status_code == 403:
+            raise HTTPException(status_code=403, detail="AMS denied access to tickets.") from err
+        logger.warning("Unable to load AMS ticket scope (%s)", type(err).__name__)
+        raise HTTPException(status_code=502, detail="Unable to load AMS tickets.") from err
+    if role == "restricted":
+        raise HTTPException(status_code=403, detail="Similar ticket search is unavailable for this account.")
+
+    source = ticket.model_dump()
+    source_keys = _ticket_keys(source)
+    source_txn = _value(source, "txnId")
+    candidates = [
+        row for row in rows
+        if isinstance(row, dict)
+        and not (source_keys & _ticket_keys(row))
+        and (source_txn is None or _value(row, "txnId") != source_txn)
+    ]
+    try:
+        ranked = await _rank_available(description, candidates, limit)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as err:
+        logger.warning("Similar ticket retrieval failed (%s)", type(err).__name__)
+        raise HTTPException(status_code=503, detail="Similar ticket search is temporarily unavailable.") from err
+
+    return {"success": True, "count": len(ranked), "data": [_project_ticket(row, None) for row in ranked]}
  
  
 @router.get(

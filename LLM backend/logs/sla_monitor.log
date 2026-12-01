@@ -57510,3 +57510,292 @@ For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/St
 [2026-11-30 17:22:51] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/query "HTTP/1.1 200 OK"
 [2026-11-30 17:22:53] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketSteps/SUD2610195 "HTTP/1.1 200 OK"
 [2026-11-30 17:22:56] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketSteps/SUD2610196 "HTTP/1.1 200 OK"
+[2026-12-01 10:32:47] [root] [INFO] Logging initialized. Log file: logs\sla_monitor.log
+[2026-12-01 10:32:47] [SLA_Scheduler] [INFO] SLA Background Async Scheduler service initialized.
+[2026-12-01 10:32:47] [SLA_Monitor] [INFO] SLA Service Startup | Local Time: 2026-12-01 10:32:47 | Timezone: India Standard Time | SLA Email: SLA@Admin.com | BRD DocType: BUD | FS DocType: FS
+[2026-12-01 10:32:47] [SLA_Store] [INFO] Initializing SLA Tracker database at: data/sla_tracker.db
+[2026-12-01 10:32:47] [SLA_Scheduler] [INFO] SLA Background Async Scheduler started. Running every 5.00 minutes.
+[2026-12-01 10:32:47] [SLA_Store] [INFO] Initializing SLA Tracker database at: data/sla_tracker.db
+[2026-12-01 10:32:49] [SLA_Monitor] [INFO] SLA Monitor cycle started at 2026-12-01T10:32:47.868804 (DB: data/sla_tracker.db)
+[2026-12-01 10:32:51] [httpx] [INFO] HTTP Request: POST http://172.16.33.217:81/api/Auth/login "HTTP/1.1 200 OK"
+[2026-12-01 10:32:51] [httpx] [INFO] HTTP Request: POST http://172.16.33.217:81/api/Auth/login "HTTP/1.1 200 OK"
+[2026-12-01 10:32:54] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket "HTTP/1.1 200 OK"
+[2026-12-01 10:32:54] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketDetails "HTTP/1.1 200 OK"
+[2026-12-01 10:32:54] [SLA_Store] [INFO] Ticket 'ANA26011125' deleted from SLA tracker store.
+[2026-12-01 10:32:54] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketDetails "HTTP/1.1 200 OK"
+[2026-12-01 10:32:55] [SLA_Monitor] [INFO] Ticket 'SUD2611109': Reminder within interval (Last sent: None). Skipping duplicate payload.
+[2026-12-01 10:32:55] [SLA_Store] [INFO] Ticket 'ATG2611104' deleted from SLA tracker store.
+[2026-12-01 10:32:55] [SLA_Store] [INFO] Ticket 'ATG2611103' deleted from SLA tracker store.
+[2026-12-01 10:32:55] [SLA_Store] [INFO] Ticket 'SUD2610196' deleted from SLA tracker store.
+[2026-12-01 10:32:56] [SLA_Store] [INFO] Ticket 'SUD2610195' deleted from SLA tracker store.
+[2026-12-01 10:32:56] [SLA_Monitor] [INFO] Ticket 'SUD2610193': Reminder within interval (Last sent: None). Skipping duplicate payload.
+[2026-12-01 10:32:56] [SLA_Monitor] [INFO] Ticket 'SUD2610189': Reminder within interval (Last sent: None). Skipping duplicate payload.
+[2026-12-01 10:32:56] [SLA_Store] [INFO] Ticket 'AAB2610182' deleted from SLA tracker store.
+[2026-12-01 10:32:56] [SLA_Store] [INFO] Ticket 'AAB2610170' deleted from SLA tracker store.
+[2026-12-01 10:32:57] [httpx] [INFO] HTTP Request: GET https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/fetch?namespace=ams-pilot&ids=ATG2611118&ids=ATG2611117&ids=ATG2611115&ids=ATG2611114&ids=ATG2611113&ids=ATG2611112&ids=ATG2611111&ids=SUD2611109&ids=ATG2611103&ids=SUD2610201&ids=SUD2610200&ids=SUD2610199&ids=SUD2610198&ids=SUD2610197&ids=SUD2610196&ids=SUD2610195&ids=SUD2610194&ids=SUD2610193&ids=ATG2610192&ids=SUD2610191&ids=SUD2610190&ids=SUD2610189&ids=SUD2610188&ids=SUD2610187&ids=SUD2610186&ids=SUD2610185&ids=SUD2610184&ids=AAB2610182&ids=AAB2610181&ids=SUD2610180&ids=DIX2610179&ids=DIX2610178 "HTTP/1.1 200 OK"
+[2026-12-01 10:32:57] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketSteps/AAB2610169 "HTTP/1.1 200 OK"
+[2026-12-01 10:32:57] [SLA_Monitor] [INFO] Sending SLA Reminder Payload | Ticket: AAB2610169 | Priority: 4 (Very High) | Approved Hours: 1.0h | Status: SLA_BREACHED | Overrun: Overdue by 11 days 18 hrs 39 mins | Remaining: 0 Mins
+[2026-12-01 10:32:59] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:32:59] [httpx] [INFO] HTTP Request: POST http://172.16.33.217:81/api/Ticket/SendTicketStepReminder "HTTP/1.1 200 OK"
+[2026-12-01 10:32:59] [SLA_Monitor] [INFO] Ticket 'AAB2610169' reminder posted successfully.
+[2026-12-01 10:33:00] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:00] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketSteps/AAB2610167 "HTTP/1.1 200 OK"
+[2026-12-01 10:33:00] [SLA_Monitor] [INFO] Sending SLA Reminder Payload | Ticket: AAB2610167 | Priority: 4 (Very High) | Approved Hours: 6.0h | Status: SLA_BREACHED | Overrun: Overdue by 10 days 21 hrs 23 mins | Remaining: 0 Mins
+[2026-12-01 10:33:01] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:02] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:02] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:03] [httpx] [INFO] HTTP Request: POST http://172.16.33.217:81/api/Ticket/SendTicketStepReminder "HTTP/1.1 200 OK"
+[2026-12-01 10:33:03] [SLA_Monitor] [INFO] Ticket 'AAB2610167' reminder posted successfully.
+[2026-12-01 10:33:03] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:04] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:04] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketSteps/Dix2610166 "HTTP/1.1 200 OK"
+[2026-12-01 10:33:04] [SLA_Monitor] [INFO] Sending SLA Reminder Payload | Ticket: Dix2610166 | Priority: 4 (Very High) | Approved Hours: 10.0h | Status: SLA_BREACHED | Overrun: Overdue by 45 days 17 hrs 29 mins | Remaining: 0 Mins
+[2026-12-01 10:33:05] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:05] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:05] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:05] [httpx] [INFO] HTTP Request: POST http://172.16.33.217:81/api/Ticket/SendTicketStepReminder "HTTP/1.1 200 OK"
+[2026-12-01 10:33:05] [SLA_Monitor] [INFO] Ticket 'Dix2610166' reminder posted successfully.
+[2026-12-01 10:33:05] [SLA_Store] [INFO] Ticket 'ATG2610165' deleted from SLA tracker store.
+[2026-12-01 10:33:06] [SLA_Store] [INFO] Ticket 'ATG2610164' deleted from SLA tracker store.
+[2026-12-01 10:33:06] [SLA_Store] [INFO] Ticket 'ATG2610162' deleted from SLA tracker store.
+[2026-12-01 10:33:06] [SLA_Store] [INFO] Ticket 'ATG2610161' deleted from SLA tracker store.
+[2026-12-01 10:33:06] [SLA_Store] [INFO] Ticket 'ATG2610158' deleted from SLA tracker store.
+[2026-12-01 10:33:06] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:06] [SLA_Store] [INFO] Ticket 'ATG2610157' deleted from SLA tracker store.
+[2026-12-01 10:33:06] [SLA_Monitor] [INFO] Ticket 'ATG2610155': Reminder within interval (Last sent: 2026-11-19 16:04:27.876698). Skipping duplicate payload.
+[2026-12-01 10:33:06] [SLA_Store] [INFO] Ticket 'ATG2610154' deleted from SLA tracker store.
+[2026-12-01 10:33:07] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:07] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketSteps/ATG2610153 "HTTP/1.1 200 OK"
+[2026-12-01 10:33:07] [SLA_Monitor] [INFO] Sending SLA Reminder Payload | Ticket: ATG2610153 | Priority: 3 (High) | Approved Hours: 8.0h | Status: SLA_BREACHED | Overrun: Overdue by 45 days 19 hrs 46 mins | Remaining: 0 Mins
+[2026-12-01 10:33:08] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:08] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:09] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:09] [httpx] [INFO] HTTP Request: POST http://172.16.33.217:81/api/Ticket/SendTicketStepReminder "HTTP/1.1 200 OK"
+[2026-12-01 10:33:09] [SLA_Monitor] [INFO] Ticket 'ATG2610153' reminder posted successfully.
+[2026-12-01 10:33:09] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:09] [SLA_Store] [INFO] Ticket 'ATG2610148' deleted from SLA tracker store.
+[2026-12-01 10:33:09] [SLA_Store] [INFO] Ticket 'ATG2610147' deleted from SLA tracker store.
+[2026-12-01 10:33:09] [SLA_Store] [INFO] Ticket 'ATG2610146' deleted from SLA tracker store.
+[2026-12-01 10:33:09] [SLA_Store] [INFO] Ticket 'ATG2610143' deleted from SLA tracker store.
+[2026-12-01 10:33:09] [SLA_Store] [INFO] Ticket 'ATG2610142' deleted from SLA tracker store.
+[2026-12-01 10:33:11] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:11] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketSteps/DIM2610138 "HTTP/1.1 200 OK"
+[2026-12-01 10:33:11] [SLA_Monitor] [INFO] Sending SLA Reminder Payload | Ticket: DIM2610138 | Priority: 4 (Very High) | Approved Hours: 10.0h | Status: SLA_BREACHED | Overrun: Overdue by 45 days 15 hrs 33 mins | Remaining: 0 Mins
+[2026-12-01 10:33:11] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:12] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:12] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:12] [httpx] [INFO] HTTP Request: POST http://172.16.33.217:81/api/Ticket/SendTicketStepReminder "HTTP/1.1 200 OK"
+[2026-12-01 10:33:12] [SLA_Monitor] [INFO] Ticket 'DIM2610138' reminder posted successfully.
+[2026-12-01 10:33:12] [SLA_Store] [INFO] Ticket 'Gin2610137' deleted from SLA tracker store.
+[2026-12-01 10:33:13] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:13] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketSteps/ATG2610136 "HTTP/1.1 200 OK"
+[2026-12-01 10:33:13] [SLA_Monitor] [INFO] Sending SLA Reminder Payload | Ticket: ATG2610136 | Priority: 4 (Very High) | Approved Hours: 5.0h | Status: SLA_BREACHED | Overrun: Overdue by 45 days 20 hrs 33 mins | Remaining: 0 Mins
+[2026-12-01 10:33:14] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:15] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:15] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:15] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:16] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:16] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:16] [httpx] [INFO] HTTP Request: POST http://172.16.33.217:81/api/Ticket/SendTicketStepReminder "HTTP/1.1 200 OK"
+[2026-12-01 10:33:16] [SLA_Monitor] [INFO] Ticket 'ATG2610136' reminder posted successfully.
+[2026-12-01 10:33:16] [SLA_Store] [INFO] Ticket 'IND26010134' deleted from SLA tracker store.
+[2026-12-01 10:33:16] [SLA_Store] [INFO] Ticket 'SUP26010132' deleted from SLA tracker store.
+[2026-12-01 10:33:16] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:16] [SLA_Store] [INFO] Ticket 'MED26010126' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'IND26010120' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'MEG26010118' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'ATG26010117' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'SAN26010114' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'SUP26010113' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'SUP26010112' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'SUP26010111' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'SUP26010110' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'GRA26010109' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'GRA26010108' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'GRA26010107' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'PAT26010105' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'NEU26010102' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'THR2609453' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'SUP2609452' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'MEG2609450' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'LLO2609449' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'MDG2609447' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'MDG2609445' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'MEG2609444' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'MER2609439' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'PIX2609437' deleted from SLA tracker store.
+[2026-12-01 10:33:17] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:17] [SLA_Store] [INFO] Ticket 'ANA2609436' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'DEE2609433' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'IND2609431' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'SEE2609430' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'IND2609428' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'ICP2609426' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'ATG2609424' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'ATG2609423' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/update "HTTP/1.1 200 OK"
+[2026-12-01 10:33:18] [services.similar_ticket_sync] [INFO] AMS similarity sync reconciled 32 approved records.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'SUP2609421' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'IND2609420' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'SAN2609418' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'SAU2609417' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'SAU2609416' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'IND2609413' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'MEG2609410' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'IND2609409' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'VPL2609406' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'IND2609405' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'MED2609403' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'VPL2609402' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'ICP2609400' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'LLO2609398' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'PAT2609397' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'ATG2609394' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'ATG2609391' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'LLO2609390' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'GIN2609388' deleted from SLA tracker store.
+[2026-12-01 10:33:18] [SLA_Store] [INFO] Ticket 'PAT2609387' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'IND2609385' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'GIN2609384' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'DEE2609379' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'VPL2609378' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'MER2609377' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'ATG2609375' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'INT2609373' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'ANA2609371' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'IND2609365' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'GIN2609364' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'ATG2609357' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'ERO2609356' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'SUP2609354' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'LAN2609353' deleted from SLA tracker store.
+[2026-12-01 10:33:19] [SLA_Store] [INFO] Ticket 'MYK2609351' deleted from SLA tracker store.
+[2026-12-01 10:33:20] [SLA_Store] [INFO] Ticket 'INT2609349' deleted from SLA tracker store.
+[2026-12-01 10:33:20] [SLA_Store] [INFO] Ticket 'IND2609348' deleted from SLA tracker store.
+[2026-12-01 10:33:20] [SLA_Store] [INFO] Ticket 'IND2609347' deleted from SLA tracker store.
+[2026-12-01 10:33:20] [SLA_Store] [INFO] Ticket 'ATG2609346' deleted from SLA tracker store.
+[2026-12-01 10:33:20] [SLA_Store] [INFO] Ticket 'PAT2609344' deleted from SLA tracker store.
+[2026-12-01 10:33:20] [SLA_Store] [INFO] Ticket 'INT2609342' deleted from SLA tracker store.
+[2026-12-01 10:33:20] [SLA_Store] [INFO] Ticket 'SEE2609341' deleted from SLA tracker store.
+[2026-12-01 10:33:20] [SLA_Monitor] [INFO] SLA Monitoring Cycle Complete | Total Fetched Rows: 1000 | Unique Tickets: 235 | Sent: 6 | Skipped: 225 | Failed: 0
+[2026-12-01 10:34:38] [httpx] [INFO] HTTP Request: POST http://172.16.33.217:81/api/Auth/login "HTTP/1.1 200 OK"
+[2026-12-01 10:34:56] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket "HTTP/1.1 200 OK"
+[2026-12-01 10:34:58] [httpx] [INFO] HTTP Request: GET https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/fetch?namespace=ams-pilot&ids=ATG2611124&ids=ATG2611123&ids=ATG2611122&ids=ATG2611121&ids=ATG2611120&ids=ATG2611119&ids=ATG2611118&ids=ATG2611117&ids=ATG2611115&ids=ATG2611114&ids=ATG2611113&ids=ATG2611112&ids=ATG2611111&ids=ATG2611110&ids=SUD2611109&ids=ATG2611108&ids=ATG2611107&ids=ATG2611106&ids=ATG2611105&ids=ATG2611104&ids=ATG2611103&ids=ATG2611102&ids=ATG2611101&ids=SUD2610201&ids=SUD2610200&ids=SUD2610199&ids=SUD2610198&ids=SUD2610197&ids=SUD2610196&ids=SUD2610195&ids=SUD2610194&ids=SUD2610193&ids=ATG2610192&ids=SUD2610191&ids=SUD2610190&ids=SUD2610189&ids=SUD2610188&ids=SUD2610187&ids=SUD2610186&ids=SUD2610185&ids=SUD2610184&ids=MYK2610183&ids=AAB2610182&ids=AAB2610181&ids=SUD2610180&ids=DIX2610179&ids=DIX2610178 "HTTP/1.1 200 OK"
+[2026-12-01 10:34:59] [httpx] [INFO] HTTP Request: POST https://integrate.api.nvidia.com/v1/embeddings "HTTP/1.1 200 OK"
+[2026-12-01 10:35:00] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/query "HTTP/1.1 200 OK"
+[2026-12-01 10:37:54] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket "HTTP/1.1 200 OK"
+[2026-12-01 10:37:56] [httpx] [INFO] HTTP Request: GET https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/vectors/fetch?namespace=ams-pilot&ids=ANA26011125&ids=ATG2611124&ids=ATG2611123&ids=ATG2611122&ids=ATG2611121&ids=ATG2611120&ids=ATG2611119&ids=ATG2611118&ids=ATG2611117&ids=ATG2611115&ids=ATG2611114&ids=ATG2611113&ids=ATG2611112&ids=ATG2611111&ids=ATG2611110&ids=SUD2611109&ids=ATG2611108&ids=ATG2611107&ids=ATG2611106&ids=ATG2611105&ids=ATG2611104&ids=ATG2611103&ids=ATG2611102&ids=ATG2611101&ids=SUD2610201&ids=SUD2610200&ids=SUD2610199&ids=SUD2610198&ids=SUD2610197&ids=SUD2610196&ids=SUD2610195&ids=SUD2610194&ids=SUD2610193&ids=ATG2610192&ids=SUD2610191&ids=SUD2610190&ids=SUD2610189&ids=SUD2610188&ids=SUD2610186&ids=SUD2610185&ids=SUD2610184&ids=MYK2610183&ids=AAB2610182&ids=AAB2610181&ids=SUD2610180&ids=DIX2610179&ids=DIX2610178 "HTTP/1.1 200 OK"
+[2026-12-01 10:37:58] [httpx] [INFO] HTTP Request: POST https://integrate.api.nvidia.com/v1/embeddings "HTTP/1.1 200 OK"
+[2026-12-01 10:37:59] [httpx] [INFO] HTTP Request: POST https://ams-tickets-iyx3lys.svc.aped-4627-b74a.pinecone.io/query "HTTP/1.1 200 OK"
+[2026-12-01 10:38:20] [SLA_Store] [INFO] Initializing SLA Tracker database at: data/sla_tracker.db
+[2026-12-01 10:38:20] [SLA_Monitor] [INFO] SLA Monitor cycle started at 2026-12-01T10:38:20.272190 (DB: data/sla_tracker.db)
+[2026-12-01 10:38:21] [httpx] [INFO] HTTP Request: POST http://172.16.33.217:81/api/Auth/login "HTTP/1.1 200 OK"
+[2026-12-01 10:38:22] [httpx] [INFO] HTTP Request: GET http://172.16.33.217:81/api/Ticket/GetTicketDetails "HTTP/1.1 200 OK"
+[2026-12-01 10:38:22] [SLA_Store] [INFO] Ticket 'ANA26011125' deleted from SLA tracker store.
+[2026-12-01 10:38:22] [SLA_Monitor] [INFO] Ticket 'SUD2611109': Reminder within interval (Last sent: None). Skipping duplicate payload.
+[2026-12-01 10:38:22] [SLA_Store] [INFO] Ticket 'ATG2611104' deleted from SLA tracker store.
+[2026-12-01 10:38:22] [SLA_Store] [INFO] Ticket 'ATG2611103' deleted from SLA tracker store.
+[2026-12-01 10:38:22] [SLA_Store] [INFO] Ticket 'SUD2610196' deleted from SLA tracker store.
+[2026-12-01 10:38:22] [SLA_Store] [INFO] Ticket 'SUD2610195' deleted from SLA tracker store.
+[2026-12-01 10:38:23] [SLA_Monitor] [INFO] Ticket 'SUD2610193': Reminder within interval (Last sent: None). Skipping duplicate payload.
+[2026-12-01 10:38:23] [SLA_Monitor] [INFO] Ticket 'SUD2610189': Reminder within interval (Last sent: None). Skipping duplicate payload.
+[2026-12-01 10:38:23] [SLA_Store] [INFO] Ticket 'AAB2610182' deleted from SLA tracker store.
+[2026-12-01 10:38:23] [SLA_Store] [INFO] Ticket 'AAB2610170' deleted from SLA tracker store.
+[2026-12-01 10:38:23] [SLA_Monitor] [INFO] Ticket 'AAB2610169': Reminder within interval (Last sent: 2026-12-01 10:32:47.868804). Skipping duplicate payload.
+[2026-12-01 10:38:23] [SLA_Monitor] [INFO] Ticket 'AAB2610167': Reminder within interval (Last sent: 2026-12-01 10:32:47.868804). Skipping duplicate payload.
+[2026-12-01 10:38:23] [SLA_Monitor] [INFO] Ticket 'Dix2610166': Reminder within interval (Last sent: 2026-12-01 10:32:47.868804). Skipping duplicate payload.
+[2026-12-01 10:38:23] [SLA_Store] [INFO] Ticket 'ATG2610165' deleted from SLA tracker store.
+[2026-12-01 10:38:23] [SLA_Store] [INFO] Ticket 'ATG2610164' deleted from SLA tracker store.
+[2026-12-01 10:38:23] [SLA_Store] [INFO] Ticket 'ATG2610162' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'ATG2610161' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'ATG2610158' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'ATG2610157' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Monitor] [INFO] Ticket 'ATG2610155': Reminder within interval (Last sent: 2026-11-19 16:04:27.876698). Skipping duplicate payload.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'ATG2610154' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Monitor] [INFO] Ticket 'ATG2610153': Reminder within interval (Last sent: 2026-12-01 10:32:47.868804). Skipping duplicate payload.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'ATG2610148' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'ATG2610147' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'ATG2610146' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'ATG2610143' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'ATG2610142' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Monitor] [INFO] Ticket 'DIM2610138': Reminder within interval (Last sent: 2026-12-01 10:32:47.868804). Skipping duplicate payload.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'Gin2610137' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Monitor] [INFO] Ticket 'ATG2610136': Reminder within interval (Last sent: 2026-12-01 10:32:47.868804). Skipping duplicate payload.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'IND26010134' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'SUP26010132' deleted from SLA tracker store.
+[2026-12-01 10:38:24] [SLA_Store] [INFO] Ticket 'MED26010126' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'IND26010120' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'MEG26010118' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'ATG26010117' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'SAN26010114' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'SUP26010113' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'SUP26010112' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'SUP26010111' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'SUP26010110' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'GRA26010109' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'GRA26010108' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'GRA26010107' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'PAT26010105' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'NEU26010102' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'THR2609453' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'SUP2609452' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'MEG2609450' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'LLO2609449' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'MDG2609447' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'MDG2609445' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'MEG2609444' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'MER2609439' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'PIX2609437' deleted from SLA tracker store.
+[2026-12-01 10:38:25] [SLA_Store] [INFO] Ticket 'ANA2609436' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'DEE2609433' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'IND2609431' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'SEE2609430' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'IND2609428' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'ICP2609426' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'ATG2609424' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'ATG2609423' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'SUP2609421' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'IND2609420' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'SAN2609418' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'SAU2609417' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'SAU2609416' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'IND2609413' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'MEG2609410' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'IND2609409' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'VPL2609406' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'IND2609405' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'MED2609403' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'VPL2609402' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'ICP2609400' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'LLO2609398' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'PAT2609397' deleted from SLA tracker store.
+[2026-12-01 10:38:26] [SLA_Store] [INFO] Ticket 'ATG2609394' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'ATG2609391' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'LLO2609390' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'GIN2609388' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'PAT2609387' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'IND2609385' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'GIN2609384' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'DEE2609379' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'VPL2609378' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'MER2609377' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'ATG2609375' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'INT2609373' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'ANA2609371' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'IND2609365' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'GIN2609364' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'ATG2609357' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'ERO2609356' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'SUP2609354' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'LAN2609353' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'MYK2609351' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'INT2609349' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'IND2609348' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'IND2609347' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'ATG2609346' deleted from SLA tracker store.
+[2026-12-01 10:38:27] [SLA_Store] [INFO] Ticket 'PAT2609344' deleted from SLA tracker store.
+[2026-12-01 10:38:28] [SLA_Store] [INFO] Ticket 'INT2609342' deleted from SLA tracker store.
+[2026-12-01 10:38:28] [SLA_Store] [INFO] Ticket 'SEE2609341' deleted from SLA tracker store.
+[2026-12-01 10:38:28] [SLA_Monitor] [INFO] SLA Monitoring Cycle Complete | Total Fetched Rows: 1000 | Unique Tickets: 235 | Sent: 0 | Skipped: 225 | Failed: 0

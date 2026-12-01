@@ -2,7 +2,9 @@
 services/chat_service.py - Orchestrates LLM Query Processing, Ticket Creation Lifecycle, and AMS API Integration (Async).
 """
  
+import asyncio
 import re
+import logging
 from typing import Dict, Any, List, Optional
 from fastapi import HTTPException
 from ams_api import AMSApi, AMSUnauthorized
@@ -11,8 +13,12 @@ from models.schemas import ChatRequest, ChatResponse
 from services.classification_config import extract_requested_priorities
 from services.chat_orchestrator import sanitize_and_prune_history
 from services.draft_recommendations import draft_recommendations
-from services.ticket_insights import duplicate_ticket_warning, handle_ticket_insight, load_verified_ticket_scope, ticket_insight_intent
+from services.ticket_insights import (
+    duplicate_ticket_warning, handle_ticket_insight, load_verified_ticket_scope,
+    previous_result_scope, references_previous_results, remember_query_results, ticket_insight_intent,
+)
 from services.similar_ticket_sync import similarity_sync_worker
+from services.read_only_planner import execute_analysis, is_issue_frequency_question, issue_frequency_plan, planner_mode
 from services.ticket_creator_service import (
     TicketSessionManager,
     is_ticket_creation_prompt,
@@ -29,6 +35,66 @@ from services.ticket_creator_service import (
  
  
 _customer_client_cache: Dict[str, Optional[str]] = {}
+logger = logging.getLogger(__name__)
+
+
+async def _run_read_analysis(plan, ams, tickets, role, mode, email, session_id):
+    def save_scope(rows):
+        remember_query_results(email, session_id, rows)
+
+    try:
+        response = await asyncio.wait_for(
+            execute_analysis(
+                plan, ams, tickets or [], role, email=email,
+                on_result_scope=save_scope if mode == "on" else None,
+            ), timeout=120,
+        )
+    except asyncio.TimeoutError:
+        logger.warning("Read-only analysis exceeded its 120 second budget.")
+        if mode == "on":
+            return ChatResponse(
+                success=False,
+                response="The requested ticket analysis timed out before it could finish. Please retry or narrow the date range.",
+                action_type="query",
+            )
+        return None
+    except AMSUnauthorized:
+        raise
+    except Exception as exc:
+        logger.exception("Read-only analysis failed (%s).", type(exc).__name__)
+        if mode == "on":
+            return ChatResponse(
+                success=False,
+                response="The requested analysis could not process the selected AMS records. Please retry. The backend log contains the error details.",
+                action_type="query",
+            )
+        return None
+    if mode == "on":
+        return response
+    logger.info("Shadow read-only analysis completed (%d steps).", len(plan["steps"]))
+    return None
+
+
+async def _try_compound_insight(request, ams, mode):
+    from services.chat_orchestrator import run_chat_orchestrator
+
+    try:
+        decision = await run_chat_orchestrator(request.message, history=request.history)
+        plan = decision.get("analysis_plan")
+        if (decision.get("action") == "QUERY_TICKETS" and isinstance(plan, dict)
+                and isinstance(plan.get("steps"), list) and len(plan["steps"]) >= 1):
+            email, role, tickets = await load_verified_ticket_scope(ams, request.username)
+            if role in {"staff", "lead"}:
+                if references_previous_results(request.message):
+                    tickets = previous_result_scope(email, request.session_id, tickets)
+                    if tickets is None:
+                        return None
+                return await _run_read_analysis(plan, ams, tickets, role, mode, email, request.session_id)
+    except AMSUnauthorized:
+        raise
+    except Exception as exc:
+        logger.info("Compound analysis fell back to the existing insight (%s).", type(exc).__name__)
+    return None
  
  
 def is_customer_email(email: Optional[str]) -> bool:
@@ -78,10 +144,36 @@ class ChatService:
         # 1. Initialize AMS client
         ams = AMSApi(email=request.username)
         ams.token = token
+        mode = planner_mode()
  
-        insight = ticket_insight_intent(request.message, active_draft=bool(active_draft))
+        issue_frequency = not active_draft and not request.draft_action and not incoming_screenshot and is_issue_frequency_question(request.message)
+        insight = None if issue_frequency else ticket_insight_intent(request.message, active_draft=bool(active_draft))
+        standalone_history = bool(
+            re.search(r"\b(?:similar|historical|past)\b", request.message, re.I)
+            and re.search(r"\b(?:last|previous|this) (?:month|week|year)\b", request.message, re.I)
+        )
+        if standalone_history and not active_draft and not incoming_screenshot:
+            insight = None
         if insight and not incoming_screenshot:
             try:
+                # Standalone insights keep their existing route. A compound staff question
+                # can combine the insight with other read operations.
+                if (mode in {"shadow", "on"} and not active_draft and not request.draft_action
+                        and not is_customer_email(request.username)
+                        and (insight == "compare_groups" or re.search(
+                            r"\b(?:and|then)\b.*\b(?:count|workflow|resolution|compare|show|workload)\b",
+                            request.message, re.I,
+                        ))
+                        and insight not in {"assigned_followup", "assignment_rank_followup", "followup", "result_status_count"}):
+                    analysis = await _try_compound_insight(request, ams, mode)
+                    if analysis is not None:
+                        return analysis
+                    if insight == "compare_groups" and re.search(r"\b(?:month|week|year)\b", request.message, re.I):
+                        return ChatResponse(
+                            success=False,
+                            response="I couldn't build a valid period comparison. Please retry.",
+                            action_type="query",
+                        )
                 return await handle_ticket_insight(
                     ams, request.message, intent=insight, username=request.username,
                     session_id=request.session_id, draft=active_draft,
@@ -472,7 +564,7 @@ class ChatService:
  
             # --- BRANCH 3: QUERY_TICKETS (Ticket search, status, count, filtering, analytics) ---
             else:
-                _, role, tickets_data = await load_verified_ticket_scope(
+                email, role, tickets_data = await load_verified_ticket_scope(
                     ams, request.username, require_customer_opt_in=False,
                 )
                 if role == "restricted":
@@ -480,6 +572,7 @@ class ChatService:
                 query_plan = decision.get("query_plan") or {}
                 if role == "customer":
                     if not tickets_data:
+                        remember_query_results(email, request.session_id, [])
                         return ChatResponse(
                             success=True, response="No tickets were found for your AMS organization.",
                             data=[], count=0, action_type="query",
@@ -490,6 +583,43 @@ class ChatService:
                         raise HTTPException(status_code=403, detail="Ticket access is limited to your AMS organization.")
                     query_plan["client"] = verified_client
 
+                if references_previous_results(request.message):
+                    tickets_data = previous_result_scope(email, request.session_id, tickets_data or [])
+                    if tickets_data is None:
+                        return ChatResponse(
+                            success=True, response="Which ticket results should I use? Run a search or identify the ticket set.",
+                            ticket_draft=active_draft, action_type="query",
+                        )
+                    if not tickets_data:
+                        return ChatResponse(
+                            success=True, response="There are no accessible tickets from your last results.",
+                            data=[], ticket_draft=active_draft, action_type="query",
+                        )
+                    if re.search(r"\btickets (?:support|supporting|behind) (?:the )?most common issue\b", request.message, re.I):
+                        return ChatResponse(
+                            success=True,
+                            response=f"**{len(tickets_data)} tickets** support the most common issue from your previous analysis.",
+                            data=tickets_data, count=len(tickets_data), ticket_draft=active_draft, action_type="query",
+                        )
+
+                if (mode in {"shadow", "on"} and decision.get("analysis_plan")
+                        and not incoming_screenshot and not active_draft and not request.draft_action):
+                    analysis = await _run_read_analysis(
+                        decision["analysis_plan"], ams, tickets_data, role, mode, email, request.session_id,
+                    )
+                    if analysis is not None:
+                        return analysis
+
+                if issue_frequency:
+                    analysis = await _run_read_analysis(
+                        issue_frequency_plan(request.message, query_plan), ams, tickets_data, role, "on", email,
+                        request.session_id,
+                    )
+                    return analysis or ChatResponse(
+                        success=False, response="The issue analysis did not complete. Please retry. The backend log contains the error details.",
+                        action_type="query",
+                    )
+
                 answer_text, records_out = await execute_planned_ticket_query(
                     tickets_data=tickets_data or [],
                     query_plan=query_plan,
@@ -497,6 +627,7 @@ class ChatService:
                     history=request.history
                 )
                 count = len(records_out) if isinstance(records_out, list) else 0
+                remember_query_results(email, request.session_id, records_out or [])
  
                 return ChatResponse(
                     success=True,

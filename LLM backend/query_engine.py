@@ -230,7 +230,7 @@ def normalize_ticket_record(row: dict) -> dict:
     r["createdname"] = r.get("createdname") or rep_val
 
     # 3. Reported Date & Time mapping
-    created_dt = r.get("createddate") or r.get("reportedon")
+    created_dt = r.get("reportedon") or r.get("createddate")
     if created_dt:
         s_dt = str(created_dt).strip()
         r["reportedon"] = s_dt
@@ -466,7 +466,7 @@ async def _call_gemini(prompt_text, system_instruction=None, json_response=False
     return None
 
 
-async def _call_llm(prompt_text, system_instruction=None, json_response=False, temperature: Optional[float] = None, max_tokens: Optional[int] = None):
+async def _call_llm(prompt_text, system_instruction=None, json_response=False, temperature: Optional[float] = None, max_tokens: Optional[int] = None, *, validate_response=None, attempt_timeout=None):
     """
     Unified async LLM call handler with multi-tiered fallback:
     1. Primary Model (MAIN_MODEL or NVIDIA_MODEL)
@@ -477,6 +477,18 @@ async def _call_llm(prompt_text, system_instruction=None, json_response=False, t
     3. Final Safety Net: Google Gemini API / Heuristic Query Engine
     """
     main_model = os.getenv("MAIN_MODEL") or os.getenv("NVIDIA_MODEL") or "nvidia/nemotron-3-super-120b-a12b"
+
+    async def attempt(model):
+        import asyncio
+
+        if model is None:
+            call = _call_gemini(prompt_text, system_instruction=system_instruction, json_response=json_response)
+        else:
+            call = _call_model_by_name(
+                model, prompt_text, system_instruction=system_instruction, json_response=json_response,
+                temperature=temperature, max_tokens=max_tokens,
+            )
+        return await asyncio.wait_for(call, timeout=attempt_timeout) if attempt_timeout else await call
 
     fallback_env = os.getenv("FALLBACK_MODELS")
     if fallback_env and fallback_env.strip():
@@ -490,8 +502,8 @@ async def _call_llm(prompt_text, system_instruction=None, json_response=False, t
     # 1. Try Main Model
     print(f"[LLM] Calling primary model '{main_model}'...")
     try:
-        res = await _call_model_by_name(main_model, prompt_text, system_instruction=system_instruction, json_response=json_response, temperature=temperature, max_tokens=max_tokens)
-        if res:
+        res = await attempt(main_model)
+        if res and (validate_response is None or validate_response(res)):
             print(f"[LLM] Primary model '{main_model}' responded successfully.")
             return res
     except Exception as e:
@@ -506,8 +518,8 @@ async def _call_llm(prompt_text, system_instruction=None, json_response=False, t
             print(f"Fallback model failed. Trying: {fb_model}")
 
         try:
-            fb_res = await _call_model_by_name(fb_model, prompt_text, system_instruction=system_instruction, json_response=json_response, temperature=temperature, max_tokens=max_tokens)
-            if fb_res:
+            fb_res = await attempt(fb_model)
+            if fb_res and (validate_response is None or validate_response(fb_res)):
                 print(f"[LLM] Fallback model '{fb_model}' responded successfully.")
                 return fb_res
         except Exception as e:
@@ -518,8 +530,8 @@ async def _call_llm(prompt_text, system_instruction=None, json_response=False, t
     # 3. Final Safety Net: Google Gemini API
     print("[LLM] All primary and fallback models failed. Trying Google Gemini safety net...")
     try:
-        gemini_res = await _call_gemini(prompt_text, system_instruction=system_instruction, json_response=json_response)
-        if gemini_res:
+        gemini_res = await attempt(None)
+        if gemini_res and (validate_response is None or validate_response(gemini_res)):
             print("[LLM] Google Gemini safety net responded successfully.")
             return gemini_res
     except Exception as e:
@@ -588,7 +600,8 @@ _STATUS_ALIASES = {
     "ready_for_production": ("ready for production",),
     "approved_for_production": ("approved for production",),
     "in_production": ("in production",),
-    "waiting_for_customer": ("waiting for customer",),
+    "waiting_for_customer": ("waiting for customer", "wca", "awaiting customer input", "awaiting user input",
+                             "customer awaiting", "awaiting customer", "waiting on customer"),
 }
 _STATUS_BY_ALIAS = {
     alias: status for status, aliases in _STATUS_ALIASES.items() for alias in aliases
@@ -625,6 +638,10 @@ _STATUS_IN_REQUEST = re.compile(
 
 def requested_ticket_status(question):
     text = re.sub(r"[\s_-]+", " ", question.strip().lower())
+    if re.search(r"\b(?:wca|customer awaiting|awaiting (?:customer|user)(?: input)?|waiting (?:for|on) (?:customer|client))\b", text):
+        return "waiting_for_customer"
+    if re.search(r"\b(?:paused|on hold)\b", text) and re.search(r"\b(?:client|customer)\b", text):
+        return "waiting_for_customer"
     if re.search(rf"\b{_OPEN_TEXT}\b", text):
         return "open"
     if re.search(r"\b(?:status(?: is)?[: ]+created|created status)\b", text):
@@ -713,7 +730,7 @@ def sanitize_and_enforce_intent(plan, user_question, meta):
                 plan["detected_assignee"] = group_val
 
     explicit_status = requested_ticket_status(user_question)
-    if re.search(rf"\b{_OPEN_TEXT}\b", q_lower):
+    if explicit_status:
         plan["detected_status_semantic"] = explicit_status
     elif plan.get("detected_status_semantic"):
         plan["detected_status_semantic"] = normalize_ticket_status(plan["detected_status_semantic"])
@@ -741,6 +758,8 @@ def sanitize_and_enforce_intent(plan, user_question, meta):
                 noise = re.sub(SAP_AI_NAME, "", noise)
             if plan.get("detected_priority"):
                 noise = re.sub(r"\b(?:very high|high|medium|low|critical)\b", "", noise)
+            if explicit_status == "waiting_for_customer":
+                noise = re.sub(r"\b(?:paused|awaiting|waiting|customer|client|side|input)\b", "", noise)
             for value in (group_val, plan.get("detected_client")):
                 if value:
                     noise = re.sub(r"(?<!\w)" + re.escape(str(value).lower()) + r"(?!\w)", "", noise)
@@ -762,6 +781,7 @@ def sanitize_and_enforce_intent(plan, user_question, meta):
                 "issues", "issue", "count", "how", "many", "break", "down", "breakdown", "by",
                 "status", "priority", "client", "group", "module", "type", "for", "of", "in",
                 "only", "assigned", "to", "please", "summarize", "summary", "recent", "latest", "with", "is",
+                "what", "are", "which", "having", "from", "or",
             }
             if set(re.findall(r"[a-z]+", noise)).issubset(structural):
                 plan["semantic_text_search"] = None
@@ -1472,6 +1492,11 @@ def safe_parse_datetime(val):
     if not val or pd.isna(val):
         return None
     s = str(val).strip()
+    try:
+        iso = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return iso.replace(tzinfo=timezone.utc) if iso.tzinfo is None else iso.astimezone(timezone.utc)
+    except ValueError:
+        pass
     for fmt in [
         "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S",
         "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y", "%d-%m-%Y"
@@ -1546,7 +1571,7 @@ def execute_query_plan(tickets_data, plan):
     # 4. Normalize priority labels and codes on both sides of the filter.
     priority_input = plan.get("detected_priorities") or plan.get("detected_priority")
     if priority_input and "priority" in result.columns and not t_no:
-        priorities = priority_input if isinstance(priority_input, list) else [priority_input]
+        priorities = priority_input if isinstance(priority_input, list) else re.split(r"\s*(?:\||,|\band\b|\bor\b)\s*", str(priority_input), flags=re.I)
         wanted = {normalize_priority_string(value) for value in priorities} - {None}
         result = result.loc[result["priority"].map(normalize_priority_string).isin(wanted)]
 
@@ -1677,7 +1702,7 @@ def execute_query_plan(tickets_data, plan):
                 def date_filter(row_val):
                     dt = safe_parse_datetime(row_val)
                     if not dt:
-                        return True
+                        return False
                     if start_bound and dt < start_bound:
                         return False
                     if end_bound and dt > end_bound:
@@ -1685,6 +1710,8 @@ def execute_query_plan(tickets_data, plan):
                     return True
 
                 result = result[result[date_col].apply(date_filter)]
+            else:
+                result = result.iloc[0:0]
 
     # Explicit group mentions search descriptions independently of assignment.
     mention_group = plan.get("description_mention_group")
@@ -2111,9 +2138,12 @@ async def execute_planned_ticket_query(tickets_data, query_plan, user_question, 
     agg = query_plan.get("aggregation")
     is_count = (agg == "count")
     sem_search = query_plan.get("semantic_search") or query_plan.get("semantic_text_search")
-    date_range = query_plan.get("date_range")
+    explicit_date_range = detect_date_range(user_question)
+    date_range = explicit_date_range if explicit_date_range.get("type") else query_plan.get("date_range")
     if not isinstance(date_range, dict) or not date_range.get("type"):
-        date_range = detect_date_range(user_question)
+        date_range = explicit_date_range
+    if date_range.get("type") and re.search(r"\breported\b", user_question, re.I):
+        date_range = {**date_range, "date_field": "reportedon"}
 
     full_plan = {
         "intent": "counting" if is_count else (query_plan.get("intent") or "filtering"),
@@ -2139,7 +2169,7 @@ async def execute_planned_ticket_query(tickets_data, query_plan, user_question, 
         "clarification_question": None
     }
 
-    if date_range.get("type") and re.match(r"^(?:show|list|find|get|count|how many)\b", user_question.strip(), re.I) and not re.search(r"\b(?:these|those|them|same)\b", user_question, re.I):
+    if date_range.get("type") and re.match(r"^(?:show|list|find|get|count|how many|what (?:are|were)|which|tickets? (?:which|that|reported))\b", user_question.strip(), re.I) and not re.search(r"\b(?:these|those|them|same)\b", user_question, re.I):
         fresh = heuristic_query_plan(user_question, meta)
         full_plan.update(
             detected_ticket_no=fresh.get("detected_ticket_no"),
@@ -2147,6 +2177,8 @@ async def execute_planned_ticket_query(tickets_data, query_plan, user_question, 
             detected_status_semantic=requested_ticket_status(user_question),
             detected_priority=fresh.get("detected_priority"),
             detected_group_or_module=fresh.get("detected_group_or_module"),
+            detected_reporter=fresh.get("detected_reporter"),
+            detected_assignee=fresh.get("detected_assignee"),
             semantic_text_search=fresh.get("semantic_text_search"),
             semantic_keywords=fresh.get("semantic_keywords") or [],
         )
@@ -2177,6 +2209,16 @@ async def execute_planned_ticket_query(tickets_data, query_plan, user_question, 
     if is_count or plan.get("intent") == "counting":
         total = summary_stats["filtered_count"]
         return f"**{total}** matching tickets in the available AMS records.", df_filtered.to_dict(orient="records")
+
+    if plan.get("date_range", {}).get("type"):
+        start, end = parse_date_range(plan["date_range"])
+        if start and end and (not count or agg in (None, "list")):
+            total = summary_stats["filtered_count"]
+            result = f"Found **{total}** matching tickets" if total else "No matching tickets were found"
+            return (
+                f"{result} in the available AMS records from **{start:%d %b %Y}** through **{end:%d %b %Y}**.",
+                df_filtered.to_dict(orient="records"),
+            )
 
     # Use lightweight dynamic narrative generator to ensure varied, fresh, non-repetitive responses
     sample_records = df_filtered.head(5).to_dict(orient="records") if not df_filtered.empty else []

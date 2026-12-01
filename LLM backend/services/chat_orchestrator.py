@@ -11,6 +11,7 @@ Directly analyzes user prompts in a single LLM call without hardcoded keyword ru
  
 import re
 import json
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 from query_engine import _call_llm, detect_date_range, requested_ticket_status, SAP_AI_NAME
 from services.classification_config import extract_requested_priorities
@@ -193,6 +194,20 @@ async def run_chat_orchestrator(
     clean_msg = str(user_message or "").strip()
     msg_lower = clean_msg.lower()
     has_screenshot = bool(incoming_screenshot and str(incoming_screenshot).strip().lower() not in ["none", "null", ""])
+    from services.read_only_planner import PLANNER_INSTRUCTION, is_issue_frequency_question, planner_mode
+    from services.ticket_insights import references_previous_results
+
+    issue_frequency = not has_screenshot and is_issue_frequency_question(clean_msg)
+    requested_period = detect_date_range(clean_msg)
+    dated_ticket_lookup = bool(
+        requested_period.get("type")
+        and re.match(r"^(?:please\s+)?(?:show|list|find|get|count|how many|what (?:are|were)|which|tickets? (?:which|that|reported))\b", msg_lower)
+        and re.search(r"\btickets?\b", msg_lower)
+        and not re.search(r"\b(?:create|raise|log|submit)\s+(?:a\s+)?(?:new\s+)?ticket\b", msg_lower)
+    )
+    result_followup = references_previous_results(clean_msg) and bool(
+        re.match(r"^(?:please\s+)?(?:show|list|find|count|how many|what|who|which|compare)\b", msg_lower)
+    )
 
     # Fast Guardrail Pre-Check (Zero Latency & Zero Token Cost)
     if not has_screenshot:
@@ -218,6 +233,10 @@ async def run_chat_orchestrator(
     user_payload = json.dumps(user_payload_dict, ensure_ascii=False)
  
     system_instruction = ORCHESTRATOR_SYSTEM_INSTRUCTION
+    use_analysis = not has_screenshot and planner_mode() in {"shadow", "on"}
+    if use_analysis:
+        system_instruction += PLANNER_INSTRUCTION
+        system_instruction += f"\nCurrent UTC date: {datetime.now(timezone.utc).date()}."
     if customer_client:
         system_instruction += f"""
  
@@ -235,58 +254,84 @@ STRICT CUSTOMER ISOLATION POLICY:
   5. CRITICAL: NEVER ask the user what other client name they want.
 """
  
+    explicit_read = dated_ticket_lookup or issue_frequency or result_followup
+
+    def parse_decision(raw):
+        if not isinstance(raw, str):
+            return None
+        candidate = re.search(r"\{.*\}", raw, re.DOTALL)
+        try:
+            decision = json.loads(candidate[0] if candidate else raw)
+        except ValueError:
+            return None
+        if not isinstance(decision, dict):
+            return None
+        if "action" not in decision:
+            if decision.get("query_plan") or decision.get("analysis_plan"):
+                decision["action"] = "QUERY_TICKETS"
+            elif decision.get("ticket_fields"):
+                decision["action"] = "CREATE_TICKET"
+            elif decision.get("conversational_response"):
+                decision["action"] = "CONVERSATIONAL"
+
+        action = decision.get("action")
+        if action == "QUERY_TICKETS":
+            query_plan = decision.get("query_plan")
+            if query_plan is not None:
+                if not isinstance(query_plan, dict):
+                    return None
+                for key, expected in (
+                    ("date_range", dict), ("sort", dict), ("limit", int), ("client", str),
+                    ("ticket_no", str), ("semantic_search", str),
+                ):
+                    value = query_plan.get(key)
+                    if value is not None and not isinstance(value, expected):
+                        return None
+            if use_analysis and decision.get("analysis_plan") is not None:
+                from pydantic import ValidationError
+                from services.read_only_planner import AnalysisPlan
+
+                try:
+                    AnalysisPlan.model_validate(decision["analysis_plan"])
+                except ValidationError:
+                    return None
+        elif action == "CREATE_TICKET":
+            if decision.get("ticket_fields") is not None and not isinstance(decision["ticket_fields"], dict):
+                return None
+            if explicit_read and not has_screenshot:
+                return None
+        elif action in ("CONVERSATIONAL", "OUT_OF_DOMAIN"):
+            if explicit_read and not has_screenshot:
+                return None
+            if has_screenshot and action == "CONVERSATIONAL":
+                decision["action"] = "CREATE_TICKET"
+                decision["ticket_fields"] = decision.get("ticket_fields") or {
+                    "clientName": None,
+                    "priority": "Medium",
+                    "descriptionofTicket": clean_msg or "Issue observed in attached screenshot",
+                }
+                decision["dynamic_note"] = "I've drafted a support ticket with your attached screenshot. Please verify the details below."
+            elif not isinstance(decision.get("conversational_response"), str) or not decision["conversational_response"].strip():
+                return None
+        else:
+            return None
+        return decision
+
     try:
         raw_res = await _call_llm(
             prompt_text=user_payload,
             system_instruction=system_instruction,
             json_response=True,
             temperature=0.7,
-            max_tokens=400
+            max_tokens=1350 if use_analysis else 400,
+            validate_response=lambda reply: parse_decision(reply) is not None,
         )
- 
-        if raw_res:
-            # 1. Try robust JSON extraction via regex
-            parsed = None
-            json_match = re.search(r'\{.*\}', raw_res, re.DOTALL)
-            if json_match:
-                try:
-                    parsed = json.loads(json_match.group(0))
-                except Exception:
-                    pass
- 
-            if not parsed:
-                res_clean = re.sub(r'```json\s*', '', raw_res)
-                res_clean = re.sub(r'```\s*$', '', res_clean).strip()
-                try:
-                    parsed = json.loads(res_clean)
-                except Exception:
-                    pass
- 
-            if isinstance(parsed, dict):
-                # Infer action if omitted by model
-                if "action" not in parsed:
-                    if "query_plan" in parsed and parsed["query_plan"]:
-                        parsed["action"] = "QUERY_TICKETS"
-                    elif "ticket_fields" in parsed and parsed["ticket_fields"]:
-                        parsed["action"] = "CREATE_TICKET"
-                    elif "conversational_response" in parsed:
-                        parsed["action"] = "CONVERSATIONAL"
- 
-                # Check if action is present
-                if parsed.get("action") in ["QUERY_TICKETS", "CREATE_TICKET", "CONVERSATIONAL", "OUT_OF_DOMAIN"]:
-                    if has_screenshot and parsed.get("action") == "CONVERSATIONAL":
-                        parsed["action"] = "CREATE_TICKET"
-                        parsed["ticket_fields"] = parsed.get("ticket_fields") or {
-                            "clientName": None,
-                            "priority": "Medium",
-                            "descriptionofTicket": clean_msg if clean_msg else "Issue observed in attached screenshot"
-                        }
-                        parsed["dynamic_note"] = "I've drafted a support ticket with your attached screenshot. Please verify the details below."
-                    return parsed
- 
+        decision = parse_decision(raw_res)
+        if decision is not None:
+            return decision
     except Exception as err:
         print(f"[ChatOrchestrator] Orchestration parse error: {err}")
- 
+
     # Resolve explicit requests before broad ticket-search cues.
     priorities = extract_requested_priorities(clean_msg, query_filter=True)
     if len(priorities) > 1:
@@ -323,7 +368,9 @@ STRICT CUSTOMER ISOLATION POLICY:
     m_tid = ticket_id_pattern.search(clean_msg)
     if m_tid:
         detected_ticket_no = m_tid.group(0)
-    elif history:
+    elif history and not result_followup and (
+        not dated_ticket_lookup or re.search(r"\b(?:these|those|them|same)\b", msg_lower)
+    ):
         for h in reversed(history[-6:]):
             h_text = str(h.get("text") or h.get("content") or "")
             m_hist = ticket_id_pattern.search(h_text)
@@ -332,7 +379,7 @@ STRICT CUSTOMER ISOLATION POLICY:
                 break
 
     # Detect if user message is querying tickets, follow-up filter, or ticket attributes
-    is_query = bool(re.search(r'\b(?:tickets?|issues?|show|find|list|count|status|how many|records?|pending|breached)\b', msg_lower))
+    is_query = issue_frequency or bool(re.search(r'\b(?:tickets?|issues?|show|find|list|count|status|how many|records?|pending|breached)\b', msg_lower))
     requested_status = requested_ticket_status(clean_msg)
     is_query = is_query or bool(re.fullmatch(SAP_AI_NAME, msg_lower.rstrip("?.! ")))
     is_query = is_query or bool(requested_status and detected_prio)
@@ -361,7 +408,7 @@ STRICT CUSTOMER ISOLATION POLICY:
                 if len(matches) == 1:
                     detected_c = matches[0]
         # If client not mentioned and this is a follow-up, inherit client from recent history
-        if not detected_c and history:
+        if not detected_c and history and (not issue_frequency or is_follow_up_filter):
             for h in reversed(history[-4:]):
                 h_text = str(h.get("text") or h.get("content") or "").lower()
                 for c in (known_clients or []):
@@ -380,7 +427,12 @@ STRICT CUSTOMER ISOLATION POLICY:
 
         # Clear structural words from semantic search if it's purely a limit or summary request
         clean_sem_search = clean_msg
-        if is_summary or detected_limit:
+        if result_followup and re.fullmatch(
+            r"(?:how many|count|show|list) (?:of )?(?:these|those|them)(?: tickets| results)?"
+            r"(?: (?:are |were )?(?:open|closed|resolved|pending|in progress))?[?.!]*", msg_lower,
+        ):
+            clean_sem_search = None
+        if clean_sem_search and (is_summary or detected_limit):
             stop_words = {"can", "you", "please", "summarize", "summary", "summaries", "the", "last", "latest", "recent", "top", "first", "tickets", "ticket", "give", "me", "show", "of"}
             rem_words = [w for w in re.findall(r'\w+', clean_sem_search.lower()) if len(w) >= 2 and w not in stop_words and not w.isdigit()]
             if not rem_words:

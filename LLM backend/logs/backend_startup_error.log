@@ -1,0 +1,8 @@
+INFO:     Started server process [45228]
+INFO:     Waiting for application startup.
+[2026-12-01 14:35:46,632] [SLA Monitor] [INFO] SLA Service Startup | Local Time: 2026-12-01 14:35:46 | Timezone: India Standard Time | SLA Email: SLA@Admin.com | BRD DocType: BUD | FS DocType: FS
+INFO:     Application startup complete.
+ERROR:    [Errno 10048] error while attempting to bind on address ('0.0.0.0', 8000): [winerror 10048] only one usage of each socket address (protocol/network address/port) is normally permitted
+INFO:     Waiting for application shutdown.
+[2026-12-01 14:35:47,300] [SLA Monitor] [INFO] SLA Monitor cycle started at 2026-12-01T14:35:46.654694 (DB: data/sla_tracker.db)
+INFO:     Application shutdown complete.

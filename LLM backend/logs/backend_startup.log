@@ -1,0 +1,8 @@
+[2026-12-01 14:35:46] [root] [INFO] Logging initialized. Log file: logs\sla_monitor.log
+[2026-12-01 14:35:46] [SLA_Scheduler] [INFO] SLA Background Async Scheduler service initialized.
+[2026-12-01 14:35:46] [SLA_Monitor] [INFO] SLA Service Startup | Local Time: 2026-12-01 14:35:46 | Timezone: India Standard Time | SLA Email: SLA@Admin.com | BRD DocType: BUD | FS DocType: FS
+[2026-12-01 14:35:46] [SLA_Store] [INFO] Initializing SLA Tracker database at: data/sla_tracker.db
+[2026-12-01 14:35:46] [SLA_Scheduler] [INFO] SLA Background Async Scheduler started. Running every 5.00 minutes.
+[2026-12-01 14:35:46] [SLA_Store] [INFO] Initializing SLA Tracker database at: data/sla_tracker.db
+[2026-12-01 14:35:47] [SLA_Monitor] [INFO] SLA Monitor cycle started at 2026-12-01T14:35:46.654694 (DB: data/sla_tracker.db)
+[2026-12-01 14:35:47] [SLA_Scheduler] [INFO] SLA Background Async Scheduler service shutdown.

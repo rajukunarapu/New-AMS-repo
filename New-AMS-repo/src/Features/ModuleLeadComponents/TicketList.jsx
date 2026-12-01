@@ -101,7 +101,7 @@ const TicketList = ({
           </div>
 
           <div className="mlp-tl-priority-group">
-            {["ALL", "P1", "P2", "P3"].map((p) => (
+            {["ALL", "P1", "P2", "P3", "P4"].map((p) => (
               <button
                 key={p}
                 type="button"

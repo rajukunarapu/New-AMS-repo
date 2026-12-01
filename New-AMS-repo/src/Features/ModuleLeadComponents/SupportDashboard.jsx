@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Skeleton } from '@mui/material';
+import { getModuleLeadTeamTickets } from '../../Utils/ModuleLeadSupportDashboardHelper';
+import { getLatestModuleLeadNotifications } from '../../Utils/GetModuleLeadNotifications';
 
 export default function SupportDashboard({
   tickets = [],
@@ -9,6 +11,64 @@ export default function SupportDashboard({
   unassignedTicketsCount = 0,
   slaRiskTicketsCount = 0
 }) {
+  const [moduleTicketsCount, setModuleTicketsCount] = useState(0);
+  const [moduleUnassignedCount, setModuleUnassignedCount] = useState(0);
+  const [ageingCounts, setAgeingCounts] = useState({
+    under24Hours: 0,
+    oneToThreeDays: 0,
+    tenToFifteenDays: 0,
+    overFifteenDays: 0,
+    total: 0,
+  });
+  const [todayTickets, setTodayTickets] = useState([]);
+  const [latestMyWorkTickets, setLatestMyWorkTickets] = useState([]);
+  const [moduleNotifications, setModuleNotifications] = useState([]);
+  const [loadingModuleCount, setLoadingModuleCount] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setLoadingModuleCount(true);
+      try {
+        const res = await getModuleLeadTeamTickets();
+        if (!cancelled) {
+          setModuleTicketsCount(res?.count ?? 0);
+          setModuleUnassignedCount(res?.unassignedCount ?? 0);
+          if (res?.ageingCounts) {
+            setAgeingCounts(res.ageingCounts);
+          }
+          setTodayTickets(Array.isArray(res?.todayTickets) ? res.todayTickets : []);
+          setLatestMyWorkTickets(Array.isArray(res?.latestMyWorkTickets) ? res.latestMyWorkTickets : []);
+        }
+        const latestNotifs = await getLatestModuleLeadNotifications(4);
+        if (!cancelled) {
+          setModuleNotifications(Array.isArray(latestNotifs) ? latestNotifs : []);
+        }
+      } catch (err) {
+        console.error("Error fetching module ticket count:", err);
+        if (!cancelled) {
+          setModuleTicketsCount(0);
+          setModuleUnassignedCount(0);
+          setAgeingCounts({
+            under24Hours: 0,
+            oneToThreeDays: 0,
+            tenToFifteenDays: 0,
+            overFifteenDays: 0,
+            total: 0,
+          });
+          setTodayTickets([]);
+          setLatestMyWorkTickets([]);
+          setModuleNotifications([]);
+        }
+      } finally {
+        if (!cancelled) setLoadingModuleCount(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const openTicketsCount = tickets && tickets.length > 0 ? (tickets.length >= 20 ? 20 : tickets.length) : 20;
   const unassignedCount = unassignedTicketsCount !== undefined ? unassignedTicketsCount : 5;
   const slaRiskCount = slaRiskTicketsCount !== undefined ? slaRiskTicketsCount : 0;
@@ -73,25 +133,27 @@ export default function SupportDashboard({
                 <circle cx="12" cy="7" r="4" />
               </svg>
             </div>
-            <span className="cons-stat-label">OPEN IN MY TEAM</span>
+            <span className="cons-stat-label">TICKETS IN MY TEAM</span>
           </div>
           <div className="cons-stat-body">
             <span className="cons-stat-big-num">
-              {loadingTickets ? <Skeleton width={40} height={24} /> : openTicketsCount}
+              {loadingModuleCount ? <Skeleton width={40} height={24} /> : moduleTicketsCount}
             </span>
             <span className="cons-pill-badge cons-pill-emerald">
               Active Queue <span className="cons-pill-chevron">›</span>
             </span>
           </div>
           <div className="cons-stat-footer">
-            <span>SAP FICO · click to open the list</span>
+            <span>
+              {(localStorage.getItem("userModule") || localStorage.getItem("module") || "Module")} · click to open the list
+            </span>
           </div>
         </div>
 
         {/* Card 2: AWAITING MY ALLOCATION */}
         <div
           className="cons-stat-card cons-card-teal"
-          onClick={() => handleNavClick("ticket-assignment")}
+          onClick={() => handleNavClick("tickets")}
           role="button"
           tabIndex={0}
         >
@@ -113,7 +175,7 @@ export default function SupportDashboard({
           </div>
           <div className="cons-stat-body">
             <span className="cons-stat-big-num">
-              {loadingTickets ? <Skeleton width={40} height={24} /> : unassignedCount}
+              {loadingModuleCount ? <Skeleton width={40} height={24} /> : moduleUnassignedCount}
             </span>
             <span className="cons-pill-badge cons-pill-teal">
               Unassigned <span className="cons-pill-chevron">›</span>
@@ -127,7 +189,7 @@ export default function SupportDashboard({
         {/* Card 3: SLA AT RISK */}
         <div
           className="cons-stat-card cons-card-amber"
-          onClick={() => handleNavClick("needs-attention")}
+          onClick={() => handleNavClick("ticket-list")}
           role="button"
           tabIndex={0}
         >
@@ -203,66 +265,58 @@ export default function SupportDashboard({
         <div className="cons-panel-card">
           <div className="cons-panel-header">
             <h3 className="cons-panel-title">Ageing</h3>
-            <span className="cons-panel-badge-neutral">{openTicketsCount} open</span>
+            <span className="cons-panel-badge-neutral">
+              {loadingModuleCount ? <Skeleton width={40} height={16} /> : `${ageingCounts.total} open`}
+            </span>
           </div>
 
           <div className="cons-ageing-list">
-            <div className="cons-ageing-row">
-              <div className="cons-ageing-top">
-                <span className="cons-ageing-name">Under 4 hours</span>
-                <span className="cons-ageing-count">10</span>
-              </div>
-              <div className="cons-ageing-track">
-                <div className="cons-ageing-fill" style={{ width: "50%" }} />
-              </div>
-            </div>
-
-            <div className="cons-ageing-row">
-              <div className="cons-ageing-top">
-                <span className="cons-ageing-name">4 to 24 hours</span>
-                <span className="cons-ageing-count">9</span>
-              </div>
-              <div className="cons-ageing-track">
-                <div className="cons-ageing-fill cons-fill-amber" style={{ width: "45%" }} />
-              </div>
-            </div>
-
-            <div className="cons-ageing-row">
-              <div className="cons-ageing-top">
-                <span className="cons-ageing-name">1 to 3 days</span>
-                <span className="cons-ageing-count">1</span>
-              </div>
-              <div className="cons-ageing-track">
-                <div className="cons-ageing-fill" style={{ width: "8%" }} />
-              </div>
-            </div>
-
-            <div className="cons-ageing-row">
-              <div className="cons-ageing-top">
-                <span className="cons-ageing-name">Over 3 days</span>
-                <span className="cons-ageing-count">0</span>
-              </div>
-              <div className="cons-ageing-track">
-                <div className="cons-ageing-fill" style={{ width: "0%" }} />
-              </div>
-            </div>
+            {[
+              { label: "Under 24 hours", count: ageingCounts.under24Hours, fillClass: "" },
+              { label: "1 to 3 days", count: ageingCounts.oneToThreeDays, fillClass: "cons-fill-amber" },
+              { label: "10 to 15 days", count: ageingCounts.tenToFifteenDays, fillClass: "" },
+              { label: "Over 15 days", count: ageingCounts.overFifteenDays, fillClass: "" },
+            ].map((bucket) => {
+              const pct =
+                ageingCounts.total > 0
+                  ? Math.round((bucket.count / ageingCounts.total) * 100)
+                  : 0;
+              return (
+                <div key={bucket.label} className="cons-ageing-row">
+                  <div className="cons-ageing-top">
+                    <span className="cons-ageing-name">{bucket.label}</span>
+                    <span className="cons-ageing-count">
+                      {loadingModuleCount ? <Skeleton width={16} height={14} /> : bucket.count}
+                    </span>
+                  </div>
+                  <div className="cons-ageing-track">
+                    <div
+                      className={`cons-ageing-fill ${bucket.fillClass}`.trim()}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           <div className="cons-ageing-footer">
-            <span className="cons-ageing-wip">WIP limit 6</span>
+            {/* <span className="cons-ageing-wip">WIP limit 6</span> */}
             <span className="cons-ageing-status">
               <span className="cons-dot-green">●</span> within target
             </span>
           </div>
         </div>
 
-        {/* Panel 2: SAP FICO team performance */}
+        {/* Panel 2: Team performance */}
         <div className="cons-panel-card">
           <div className="cons-panel-header">
-            <h3 className="cons-panel-title">SAP FICO team performance</h3>
+            <h3 className="cons-panel-title">
+              {(localStorage.getItem("userModule") || localStorage.getItem("module") || "Module")} team performance
+            </h3>
           </div>
           <p style={{ fontSize: 11, color: "#64748b", margin: "-6px 0 12px", lineHeight: 1.4 }}>
-            Your SAP FICO team, within current customer scope.
+            Your {(localStorage.getItem("userModule") || localStorage.getItem("module") || "Module")} team, within current customer scope.
           </p>
 
           <div className="cons-ageing-list">
@@ -363,23 +417,48 @@ export default function SupportDashboard({
           </div>
 
           <div className="cons-activity-list">
-            {[
-              { time: "08:00", title: "Shift handover complete", detail: "11 open, 2 at risk, no overnight breaches", color: "green" },
-              { time: "09:35", title: "Reassigned INC-1042", detail: "MM skill match — R. Iyer picked it up in 4 min", color: "blue" },
-              { time: "11:20", title: "Approved escalation on INC-1043", detail: "Basis team joined, customer informed", color: "amber" },
-              { time: "15:40", title: "Weekly review pack generated", detail: "Sent to delivery head and account leads", color: "green" },
-            ].map((ev, idx) => (
-              <div className="cons-activity-item" key={idx} style={{ cursor: "default" }}>
-                <div className="cons-activity-left">
-                  <div className="cons-activity-meta">
-                    <span className="cons-activity-time">{ev.time}</span>
-                    <span className={`cons-activity-dot cons-dot-${ev.color === "green" ? "green" : "amber"}`}>●</span>
+            {loadingModuleCount ? (
+              [1, 2, 3, 4].map((i) => (
+                <div key={`today-skel-${i}`} className="cons-activity-item">
+                  <div className="cons-activity-left">
+                    <Skeleton width={60} height={12} />
+                    <Skeleton width={160} height={16} />
+                    <Skeleton width={120} height={12} />
                   </div>
-                  <div className="cons-activity-title">{ev.title}</div>
-                  <div className="cons-activity-sub">{ev.detail}</div>
+                </div>
+              ))
+            ) : todayTickets.length > 0 ? (
+              todayTickets.map((ev, idx) => (
+                <div
+                  className="cons-activity-item"
+                  key={ev.txnId || ev.ticketNo || idx}
+                  onClick={() => handleTicketListRowClick(ev)}
+                  title="Click to view ticket details"
+                  role="button"
+                  tabIndex={0}
+                >
+                  <div className="cons-activity-left">
+                    <div className="cons-activity-meta">
+                      <span className="cons-activity-time">{ev.time}</span>
+                      <span className={`cons-activity-dot cons-dot-${ev.color === "green" ? "green" : "amber"}`}>●</span>
+                      <span className={`cons-activity-status cons-status-${ev.color === "green" ? "green" : "amber"}`}>
+                        {ev.ticketStatus || "Open"}
+                      </span>
+                    </div>
+                    <div className="cons-activity-title" title={ev.title}>{ev.title}</div>
+                    <div className="cons-activity-sub">{ev.detail}</div>
+                  </div>
+                  <div className="cons-activity-chevron">›</div>
+                </div>
+              ))
+            ) : (
+              <div className="cons-activity-item" style={{ cursor: "default" }}>
+                <div className="cons-activity-left">
+                  <div className="cons-activity-title">No tickets created today</div>
+                  <div className="cons-activity-sub">No module tickets found for today&apos;s date</div>
                 </div>
               </div>
-            ))}
+            )}
           </div>
         </div>
       </div>
@@ -422,40 +501,54 @@ export default function SupportDashboard({
           </div>
 
           <div className="cons-activity-list">
-            {(tickets.length > 0 ? tickets.slice(0, 4) : [
-              { ticketNo: "INC-1041", time: "23:20:53", remarks: "Cannot post AP invoice in FB60 after July deployment", clientName: "Vantage Foods", status: "Awaiting Allocation" },
-              { ticketNo: "INC-1045", time: "26:04:53", remarks: "Pricing condition wrong AND output determination missing", clientName: "Northwind Retail", status: "Needs Triage" },
-              { ticketNo: "INC-1044", time: "paused", remarks: "F110 payment proposal missing 14 vendors", clientName: "Cordell Group", status: "Pending Customer Action" },
-              { ticketNo: "INC-1049", time: "17:20:53", remarks: "Depreciation run AFAB stalled — no activity 34h", clientName: "Vantage Foods", status: "In Progress" },
-            ]).map((w, idx) => {
-              const tNo = w.ticketNo || `INC-${1040 + idx}`;
-              const tSubject = w.remarks || "No subject";
-              const tClient = w.clientName || "Vantage Foods";
-              const tStatus = w.ticketStatus || w.status || "In Progress";
-              const tTime = w.time || "23:20:53";
-
-              return (
-                <div
-                  className="cons-activity-item"
-                  key={tNo + idx}
-                  onClick={() => handleTicketListRowClick(w)}
-                  title="Click to view ticket details"
-                  role="button"
-                  tabIndex={0}
-                >
+            {loadingModuleCount ? (
+              [1, 2, 3, 4].map((i) => (
+                <div key={`mywork-skel-${i}`} className="cons-activity-item">
                   <div className="cons-activity-left">
-                    <div className="cons-activity-meta">
-                      <span className="cons-activity-time">{tTime}</span>
-                      <span className="cons-activity-dot cons-dot-green">●</span>
-                      <span className="cons-activity-status cons-status-green">{tStatus}</span>
-                    </div>
-                    <div className="cons-activity-title">{tNo} · {tSubject}</div>
-                    <div className="cons-activity-sub">{tClient}</div>
+                    <Skeleton width={90} height={12} />
+                    <Skeleton width={170} height={16} />
+                    <Skeleton width={120} height={12} />
                   </div>
-                  <div className="cons-activity-chevron">›</div>
                 </div>
-              );
-            })}
+              ))
+            ) : latestMyWorkTickets.length > 0 ? (
+              latestMyWorkTickets.map((w, idx) => {
+                const tNo = w.ticketNo || "-";
+                const tSubject = w.description || w.remarks || "No subject";
+                const tClient = w.clientName || "-";
+                const tStatus = w.ticketStatus || w.status || "Open";
+                const tTime = w.time || "-";
+
+                return (
+                  <div
+                    className="cons-activity-item"
+                    key={w.txnId || tNo + idx}
+                    onClick={() => handleTicketListRowClick(w)}
+                    title="Click to view ticket details"
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <div className="cons-activity-left">
+                      <div className="cons-activity-meta">
+                        <span className="cons-activity-time">{tTime}</span>
+                        <span className="cons-activity-dot cons-dot-green">●</span>
+                        <span className="cons-activity-status cons-status-green">{tStatus}</span>
+                      </div>
+                      <div className="cons-activity-title" title={`${tNo} · ${tSubject}`}>{tNo} · {tSubject}</div>
+                      <div className="cons-activity-sub">{tClient}</div>
+                    </div>
+                    <div className="cons-activity-chevron">›</div>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="cons-activity-item" style={{ cursor: "default" }}>
+                <div className="cons-activity-left">
+                  <div className="cons-activity-title">No tickets found</div>
+                  <div className="cons-activity-sub">No module tickets available</div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -469,48 +562,63 @@ export default function SupportDashboard({
           </div>
 
           <div className="cons-activity-list">
-            {[
-              {
-                title: "SLA warning · T4",
-                time: "09:41",
-                desc: "INC-1043 resolution SLA at 91%. Escalation path: Basis team, then account lead.",
-                sub: "EMAIL + TEAMS · NTF-8AA1-1043-90",
-                color: "amber",
-              },
-              {
-                title: "Assignment · T3",
-                time: "09:12",
-                desc: "INC-1041 assigned to you by K. Menon after accepting the AI recommendation.",
-                sub: "TEAMS · NTF-9A12-1041-AS",
-                color: "green",
-              },
-              {
-                title: "Acknowledgement · T2",
-                time: "08:44",
-                desc: "Acknowledgement sent to Vantage Foods for INC-1041 with the structured summary.",
-                sub: "EMAIL TO CUSTOMER · NTF-8A44-1041-ACK",
-                color: "green",
-              },
-              {
-                title: "Breach risk · T16",
-                time: "07:40",
-                desc: "INC-1047 breach probability 0.78 — duty manager notified once (idempotent).",
-                sub: "TEAMS + SMS · NTF-7A40-1047-BRK",
-                color: "amber",
-              },
-            ].map((n, idx) => (
-              <div className="cons-activity-item" key={idx} style={{ cursor: "default" }}>
-                <div className="cons-activity-left">
-                  <div className="cons-activity-meta">
-                    <span className="cons-activity-time">{n.time}</span>
-                    <span className={`cons-activity-dot cons-dot-${n.color === "green" ? "green" : "amber"}`}>●</span>
-                    <span className={`cons-activity-status cons-status-${n.color === "green" ? "green" : "amber"}`}>{n.title}</span>
+            {loadingModuleCount ? (
+              [1, 2, 3, 4].map((i) => (
+                <div key={`notif-skel-${i}`} className="cons-activity-item">
+                  <div className="cons-activity-left">
+                    <Skeleton width={90} height={12} />
+                    <Skeleton width={170} height={14} />
+                    <Skeleton width={130} height={11} />
                   </div>
-                  <div className="cons-activity-title" style={{ fontWeight: 500, fontSize: 11 }}>{n.desc}</div>
-                  <div className="cons-activity-sub" style={{ fontSize: 9.5, textTransform: "uppercase" }}>{n.sub}</div>
+                </div>
+              ))
+            ) : moduleNotifications.length > 0 ? (
+              moduleNotifications.map((n, idx) => {
+                const statusLower = String(n?.ticketStatus || "").toLowerCase();
+                const isGreen =
+                  statusLower.includes("closed") ||
+                  statusLower.includes("assign") ||
+                  statusLower.includes("inprocess");
+                return (
+                  <div
+                    className="cons-activity-item"
+                    key={`${n.ticketId || ""}_${idx}`}
+                    onClick={() => handleNavClick("notifications")}
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <div className="cons-activity-left">
+                      <div className="cons-activity-meta">
+                        <span className="cons-activity-time">
+                          {n.reportedTime || n.reportedDate || "-"}
+                        </span>
+                        <span className={`cons-activity-dot cons-dot-${isGreen ? "green" : "amber"}`}>●</span>
+                        <span className={`cons-activity-status cons-status-${isGreen ? "green" : "amber"}`}>
+                          {`${n.ticketId || "-"} · ${n.ticketStatus || "Open"}`}
+                        </span>
+                      </div>
+                      <div className="cons-activity-title" style={{ fontWeight: 500, fontSize: 11 }}>
+                        {n.description || "No description provided"}
+                      </div>
+                      <div className="cons-activity-sub" style={{ fontSize: 9.5, textTransform: "uppercase" }}>
+                        {`${n.clientName || "-"}${n.assignedTo ? ` · ${n.assignedTo}` : n.reportedBy ? ` · ${n.reportedBy}` : ""}`}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="cons-activity-item" style={{ cursor: "default" }}>
+                <div className="cons-activity-left">
+                  <div className="cons-activity-title" style={{ fontWeight: 500, fontSize: 11 }}>
+                    No notifications for your module
+                  </div>
+                  <div className="cons-activity-sub" style={{ fontSize: 9.5 }}>
+                    You are all caught up
+                  </div>
                 </div>
               </div>
-            ))}
+            )}
           </div>
         </div>
       </div>

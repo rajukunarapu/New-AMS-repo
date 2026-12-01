@@ -9,6 +9,10 @@ import { getPriorityAPI } from "../Services/GetPriority";
 import { getStatusesAPI } from "../Services/GetStatusAPI";
 import { getUserInfo } from "../Utils/GetUserInfoHelper";
 import { getConsultantTickets } from "../Utils/GetConsultantTickets";
+import { getConsultantAgeingCount } from "../Utils/GetConsultantAgeingCount";
+import { getRecentActivityTickets } from "../Utils/GetRecentActivityTickets";
+import { getOpenedAndClosedCount } from "../Utils/GetOpenedAndClosedCount";
+import { getConsultantModuleTickets } from "../Utils/ConsultantTickets";
 import TopBar from "../Layouts/TopBar";
 import { updateTicketsAPI } from "../Services/UpdateTicketsAPI";
 
@@ -83,6 +87,20 @@ const ConsultantPage = () => {
   const [loadingTickets, setLoadingTickets] = useState(true);
   const [userTicketCount, setUserTicketCount] = useState(0);
   const [loadingUserTicketCount, setLoadingUserTicketCount] = useState(true);
+  const [ageingCounts, setAgeingCounts] = useState({
+    under24Hours: 0,
+    oneToThreeDays: 0,
+    tenToFifteenDays: 0,
+    overFifteenDays: 0,
+    total: 0,
+  });
+  const [recentActivityTickets, setRecentActivityTickets] = useState([]);
+  const [openedClosedStats, setOpenedClosedStats] = useState({
+    openedCount: 0,
+    closedCount: 0,
+    total: 0,
+    chartDays: [],
+  });
 
   // Delivery Workflow state
   const [workflowTicketIdx, setWorkflowTicketIdx] = useState(0);
@@ -119,7 +137,7 @@ const ConsultantPage = () => {
     (async function getData() {
       setLoadingTickets(true);
       try {
-        const ticketResponse = await ticketsAPI();
+        const ticketResponse = await getConsultantModuleTickets();
         if (ticketResponse && ticketResponse.data) {
           setTickets(ticketResponse.data);
         }
@@ -133,9 +151,29 @@ const ConsultantPage = () => {
       try {
         const result = await getConsultantTickets();
         setUserTicketCount(result?.count ?? 0);
+        const ageing = await getConsultantAgeingCount(result?.tickets || []);
+        setAgeingCounts(ageing);
+        const recent = await getRecentActivityTickets(result?.tickets || []);
+        setRecentActivityTickets(recent);
+        const openedClosed = await getOpenedAndClosedCount(result?.tickets || []);
+        setOpenedClosedStats(openedClosed);
       } catch (e) {
         console.error("Error fetching consultant ticket count", e);
         setUserTicketCount(0);
+        setAgeingCounts({
+          under24Hours: 0,
+          oneToThreeDays: 0,
+          tenToFifteenDays: 0,
+          overFifteenDays: 0,
+          total: 0,
+        });
+        setRecentActivityTickets([]);
+        setOpenedClosedStats({
+          openedCount: 0,
+          closedCount: 0,
+          total: 0,
+          chartDays: [],
+        });
       } finally {
         setLoadingUserTicketCount(false);
       }
@@ -847,52 +885,38 @@ const ConsultantPage = () => {
                   <div className="cons-panel-header">
                     <h3 className="cons-panel-title">Ageing</h3>
                     <span className="cons-panel-badge-neutral">
-                      {loadingTickets ? <Skeleton width={40} height={16} /> : `${consultantAssignedTickets.length} open`}
+                      {loadingUserTicketCount ? <Skeleton width={40} height={16} /> : `${ageingCounts.total} open`}
                     </span>
                   </div>
 
                   <div className="cons-ageing-list">
-                    <div className="cons-ageing-row">
-                      <div className="cons-ageing-top">
-                        <span className="cons-ageing-name">Under 4 hours</span>
-                        <span className="cons-ageing-count">0</span>
-                      </div>
-                      <div className="cons-ageing-track">
-                        <div className="cons-ageing-fill" style={{ width: "0%" }} />
-                      </div>
-                    </div>
-
-                    <div className="cons-ageing-row">
-                      <div className="cons-ageing-top">
-                        <span className="cons-ageing-name">4 to 24 hours</span>
-                        <span className="cons-ageing-count">
-                          {loadingTickets ? <Skeleton width={16} height={14} /> : consultantAssignedTickets.length}
-                        </span>
-                      </div>
-                      <div className="cons-ageing-track">
-                        <div className="cons-ageing-fill cons-fill-amber" style={{ width: "100%" }} />
-                      </div>
-                    </div>
-
-                    <div className="cons-ageing-row">
-                      <div className="cons-ageing-top">
-                        <span className="cons-ageing-name">1 to 3 days</span>
-                        <span className="cons-ageing-count">0</span>
-                      </div>
-                      <div className="cons-ageing-track">
-                        <div className="cons-ageing-fill" style={{ width: "0%" }} />
-                      </div>
-                    </div>
-
-                    <div className="cons-ageing-row">
-                      <div className="cons-ageing-top">
-                        <span className="cons-ageing-name">Over 3 days</span>
-                        <span className="cons-ageing-count">0</span>
-                      </div>
-                      <div className="cons-ageing-track">
-                        <div className="cons-ageing-fill" style={{ width: "0%" }} />
-                      </div>
-                    </div>
+                    {[
+                      { label: "Under 24 hours", count: ageingCounts.under24Hours, fillClass: "" },
+                      { label: "1 to 3 days", count: ageingCounts.oneToThreeDays, fillClass: "cons-fill-amber" },
+                      { label: "10 to 15 days", count: ageingCounts.tenToFifteenDays, fillClass: "" },
+                      { label: "Over 15 days", count: ageingCounts.overFifteenDays, fillClass: "" },
+                    ].map((bucket) => {
+                      const pct =
+                        ageingCounts.total > 0
+                          ? Math.round((bucket.count / ageingCounts.total) * 100)
+                          : 0;
+                      return (
+                        <div key={bucket.label} className="cons-ageing-row">
+                          <div className="cons-ageing-top">
+                            <span className="cons-ageing-name">{bucket.label}</span>
+                            <span className="cons-ageing-count">
+                              {loadingUserTicketCount ? <Skeleton width={16} height={14} /> : bucket.count}
+                            </span>
+                          </div>
+                          <div className="cons-ageing-track">
+                            <div
+                              className={`cons-ageing-fill ${bucket.fillClass}`.trim()}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {/* <div className="cons-ageing-footer">
@@ -914,78 +938,48 @@ const ConsultantPage = () => {
 
                   <div className="cons-chart-container">
                     <div className="cons-bar-chart">
-                      {/* Mon */}
-                      <div className="cons-chart-col">
-                        <div className="cons-bar-pair">
-                          <div className="cons-bar cons-bar-opened" style={{ height: "45%" }} title="Opened: 3" />
-                          <div className="cons-bar cons-bar-closed" style={{ height: "55%" }} title="Closed: 4" />
+                      {(openedClosedStats.chartDays.length > 0
+                        ? openedClosedStats.chartDays
+                        : [
+                            { label: "Mon", opened: 0, closed: 0, openedPct: 0, closedPct: 0 },
+                            { label: "Tue", opened: 0, closed: 0, openedPct: 0, closedPct: 0 },
+                            { label: "Wed", opened: 0, closed: 0, openedPct: 0, closedPct: 0 },
+                            { label: "Thu", opened: 0, closed: 0, openedPct: 0, closedPct: 0 },
+                            { label: "Fri", opened: 0, closed: 0, openedPct: 0, closedPct: 0 },
+                            { label: "Sat", opened: 0, closed: 0, openedPct: 0, closedPct: 0 },
+                            { label: "Sun", opened: 0, closed: 0, openedPct: 0, closedPct: 0 },
+                          ]
+                      ).map((day) => (
+                        <div key={day.key || day.label} className="cons-chart-col">
+                          <div className="cons-bar-pair">
+                            <div
+                              className="cons-bar cons-bar-opened"
+                              style={{ height: `${day.openedPct}%` }}
+                              title={`Opened: ${day.opened}`}
+                            />
+                            <div
+                              className="cons-bar cons-bar-closed"
+                              style={{ height: `${day.closedPct}%` }}
+                              title={`Closed: ${day.closed}`}
+                            />
+                          </div>
+                          <span className="cons-chart-label">{day.label}</span>
                         </div>
-                        <span className="cons-chart-label">Mon</span>
-                      </div>
-
-                      {/* Tue */}
-                      <div className="cons-chart-col">
-                        <div className="cons-bar-pair">
-                          <div className="cons-bar cons-bar-opened" style={{ height: "75%" }} title="Opened: 5" />
-                          <div className="cons-bar cons-bar-closed" style={{ height: "45%" }} title="Closed: 3" />
-                        </div>
-                        <span className="cons-chart-label">Tue</span>
-                      </div>
-
-                      {/* Wed */}
-                      <div className="cons-chart-col">
-                        <div className="cons-bar-pair">
-                          <div className="cons-bar cons-bar-opened" style={{ height: "60%" }} title="Opened: 4" />
-                          <div className="cons-bar cons-bar-closed" style={{ height: "80%" }} title="Closed: 6" />
-                        </div>
-                        <span className="cons-chart-label">Wed</span>
-                      </div>
-
-                      {/* Thu */}
-                      <div className="cons-chart-col">
-                        <div className="cons-bar-pair">
-                          <div className="cons-bar cons-bar-opened" style={{ height: "60%" }} title="Opened: 4" />
-                          <div className="cons-bar cons-bar-closed" style={{ height: "25%" }} title="Closed: 2" />
-                        </div>
-                        <span className="cons-chart-label">Thu</span>
-                      </div>
-
-                      {/* Fri */}
-                      <div className="cons-chart-col">
-                        <div className="cons-bar-pair">
-                          <div className="cons-bar cons-bar-opened" style={{ height: "75%" }} title="Opened: 5" />
-                          <div className="cons-bar cons-bar-closed" style={{ height: "90%" }} title="Closed: 7" />
-                        </div>
-                        <span className="cons-chart-label">Fri</span>
-                      </div>
-
-                      {/* Sat */}
-                      <div className="cons-chart-col">
-                        <div className="cons-bar-pair">
-                          <div className="cons-bar cons-bar-opened" style={{ height: "20%" }} title="Opened: 1" />
-                          <div className="cons-bar cons-bar-closed" style={{ height: "0%" }} title="Closed: 0" />
-                        </div>
-                        <span className="cons-chart-label">Sat</span>
-                      </div>
-
-                      {/* Sun */}
-                      <div className="cons-chart-col">
-                        <div className="cons-bar-pair">
-                          <div className="cons-bar cons-bar-opened" style={{ height: "0%" }} title="Opened: 0" />
-                          <div className="cons-bar cons-bar-closed" style={{ height: "20%" }} title="Closed: 1" />
-                        </div>
-                        <span className="cons-chart-label">Sun</span>
-                      </div>
+                      ))}
                     </div>
 
                     <div className="cons-chart-legend">
                       <div className="cons-legend-item">
                         <span className="cons-legend-swatch cons-swatch-opened" />
-                        <span>Opened</span>
+                        <span>
+                          Opened ({loadingUserTicketCount ? "..." : openedClosedStats.openedCount})
+                        </span>
                       </div>
                       <div className="cons-legend-item">
                         <span className="cons-legend-swatch cons-swatch-closed" />
-                        <span>Closed</span>
+                        <span>
+                          Closed ({loadingUserTicketCount ? "..." : openedClosedStats.closedCount})
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -1001,77 +995,67 @@ const ConsultantPage = () => {
                   </div>
 
                   <div className="cons-activity-list">
-                    <div
-                      className="cons-activity-item"
-                      onClick={() => handleNavClick("tickets")}
-                      role="button"
-                      tabIndex={0}
-                    >
-                      <div className="cons-activity-left">
-                        <div className="cons-activity-meta">
-                          <span className="cons-activity-time">4m ago</span>
-                          <span className="cons-activity-dot cons-dot-green">●</span>
-                          <span className="cons-activity-status cons-status-green">In Progress</span>
+                    {loadingUserTicketCount ? (
+                      [1, 2, 3].map((i) => (
+                        <div key={`recent-skel-${i}`} className="cons-activity-item">
+                          <div className="cons-activity-left">
+                            <Skeleton width={90} height={12} />
+                            <Skeleton width={160} height={16} />
+                            <Skeleton width={120} height={12} />
+                          </div>
                         </div>
-                        <div className="cons-activity-title">
-                          {loadingTickets ? (
-                            <Skeleton width={140} height={16} />
-                          ) : (
-                            `${consultantAssignedTickets[0]?.ticketNo || "TKT-1082"} · Status updated`
-                          )}
+                      ))
+                    ) : recentActivityTickets.length > 0 ? (
+                      recentActivityTickets.map((item) => (
+                        <div
+                          key={item.txnId || item.ticketNo}
+                          className="cons-activity-item"
+                          onClick={() => {
+                            setActiveNav("tickets");
+                            localStorage.setItem("consultantActiveNav", "tickets");
+                            if (item.ticketNo) {
+                              setSearchParams({ tab: "tickets", ticket: item.ticketNo });
+                            } else {
+                              setSearchParams({ tab: "tickets" });
+                            }
+                          }}
+                          role="button"
+                          tabIndex={0}
+                        >
+                          <div className="cons-activity-left">
+                            <div className="cons-activity-meta">
+                              <span className="cons-activity-time">{item.timeLabel}</span>
+                              <span
+                                className={`cons-activity-dot ${
+                                  item.isAmber ? "cons-dot-amber" : "cons-dot-green"
+                                }`}
+                              >
+                                ●
+                              </span>
+                              <span
+                                className={`cons-activity-status ${
+                                  item.isAmber ? "cons-status-amber" : "cons-status-green"
+                                }`}
+                              >
+                                {item.statusText}
+                              </span>
+                            </div>
+                            <div className="cons-activity-title" title={item.activityTitle}>
+                              {item.activityTitle}
+                            </div>
+                            <div className="cons-activity-sub">{item.activitySub}</div>
+                          </div>
+                          <div className="cons-activity-chevron">›</div>
                         </div>
-                        <div className="cons-activity-sub">Assigned to you by Lead</div>
+                      ))
+                    ) : (
+                      <div className="cons-activity-item">
+                        <div className="cons-activity-left">
+                          <div className="cons-activity-title">No recent tickets</div>
+                          <div className="cons-activity-sub">No tickets found for your module</div>
+                        </div>
                       </div>
-                      <div className="cons-activity-chevron">›</div>
-                    </div>
-
-                    <div
-                      className="cons-activity-item"
-                      onClick={() => handleNavClick("workflow")}
-                      role="button"
-                      tabIndex={0}
-                    >
-                      <div className="cons-activity-left">
-                        <div className="cons-activity-meta">
-                          <span className="cons-activity-time">1h ago</span>
-                          <span className="cons-activity-dot cons-dot-amber">●</span>
-                          <span className="cons-activity-status cons-status-amber">Pending BUD</span>
-                        </div>
-                        <div className="cons-activity-title">
-                          {loadingTickets ? (
-                            <Skeleton width={140} height={16} />
-                          ) : (
-                            `${consultantAssignedTickets[1]?.ticketNo || "TKT-1079"} · Customer approval`
-                          )}
-                        </div>
-                        <div className="cons-activity-sub">Estimated 16h submitted</div>
-                      </div>
-                      <div className="cons-activity-chevron">›</div>
-                    </div>
-
-                    <div
-                      className="cons-activity-item"
-                      onClick={() => handleNavClick("workflow")}
-                      role="button"
-                      tabIndex={0}
-                    >
-                      <div className="cons-activity-left">
-                        <div className="cons-activity-meta">
-                          <span className="cons-activity-time">3h ago</span>
-                          <span className="cons-activity-dot cons-dot-green">●</span>
-                          <span className="cons-activity-status cons-status-green">Completed</span>
-                        </div>
-                        <div className="cons-activity-title">
-                          {loadingTickets ? (
-                            <Skeleton width={140} height={16} />
-                          ) : (
-                            `${consultantAssignedTickets[2]?.ticketNo || "TKT-1075"} · Delivery step 10 done`
-                          )}
-                        </div>
-                        <div className="cons-activity-sub">Ticket closed successfully</div>
-                      </div>
-                      <div className="cons-activity-chevron">›</div>
-                    </div>
+                    )}
                   </div>
                 </div>
               </div>

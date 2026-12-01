@@ -7,6 +7,8 @@ import { getEmployeesAPI } from "../Services/GetEmployeesAPI";
 import { getPriorityAPI } from "../Services/GetPriority";
 import { getStatusesAPI } from "../Services/GetStatusAPI";
 import { getUserInfo } from "../Utils/GetUserInfoHelper";
+import { getConsultantTickets } from "../Utils/GetConsultantTickets";
+import { getModuleLeadModuleTickets } from "../Utils/ModuleLeadTickets";
 import TopBar from "../Layouts/TopBar";
 import { updateTicketsAPI } from "../Services/UpdateTicketsAPI";
 
@@ -82,6 +84,8 @@ const ModuleLeadPage = () => {
   const { name: userName, initial: userInitial } = getUserInfo(emailParam);
 
   const [tickets, setTickets] = useState([]);
+  const [moduleTickets, setModuleTickets] = useState([]);
+  const [loadingModuleTickets, setLoadingModuleTickets] = useState(true);
   const [employees, setEmployees] = useState([]);
   const [prioties, setPriorities] = useState(fallbackPriorities);
   const [statuses, setStatuses] = useState(fallbackStatuses);
@@ -131,7 +135,7 @@ const ModuleLeadPage = () => {
     (async function getData() {
       setLoadingTickets(true);
       try {
-        const ticketResponse = await ticketsAPI();
+        const ticketResponse = await getModuleLeadModuleTickets();
         if (ticketResponse && ticketResponse.data) {
           setTickets(ticketResponse.data);
         }
@@ -139,6 +143,17 @@ const ModuleLeadPage = () => {
         console.error("Error fetching tickets", e);
       } finally {
         setLoadingTickets(false);
+      }
+
+      setLoadingModuleTickets(true);
+      try {
+        const modRes = await getConsultantTickets();
+        setModuleTickets(Array.isArray(modRes?.tickets) ? modRes.tickets : []);
+      } catch (e) {
+        console.error("Error fetching module tickets", e);
+        setModuleTickets([]);
+      } finally {
+        setLoadingModuleTickets(false);
       }
 
       try {
@@ -415,15 +430,16 @@ const ModuleLeadPage = () => {
     };
   };
 
-  // Filtered tickets for Ticket List View
+  // Filtered tickets for Ticket List View (module-wise tickets from GetConsultantTickets)
   const filteredTicketList = useMemo(() => {
-    return tickets.filter((t) => {
+    return moduleTickets.filter((t) => {
       // 1. Search text filter (combines topbar searchText or ticketListSearch)
       const q = (ticketListSearch || searchText).trim().toLowerCase();
       if (q) {
         const matchesSearch =
           (t.ticketNo && String(t.ticketNo).toLowerCase().includes(q)) ||
           (t.remarks && String(t.remarks).toLowerCase().includes(q)) ||
+          (t.description && String(t.description).toLowerCase().includes(q)) ||
           (t.clientName && String(t.clientName).toLowerCase().includes(q)) ||
           (t.module && String(t.module).toLowerCase().includes(q)) ||
           (t.ticketStatus && String(t.ticketStatus).toLowerCase().includes(q)) ||
@@ -432,7 +448,7 @@ const ModuleLeadPage = () => {
         if (!matchesSearch) return false;
       }
 
-      // 2. Priority Filter (ALL, P1, P2, P3)
+      // 2. Priority Filter (ALL, P1, P2, P3, P4)
       if (ticketListPriorityFilter !== "ALL") {
         const pCode = formatPriorityCode(t.priority);
         if (pCode !== ticketListPriorityFilter) return false;
@@ -472,15 +488,17 @@ const ModuleLeadPage = () => {
 
       return true;
     });
-  }, [tickets, ticketListSearch, searchText, ticketListPriorityFilter, ticketListStatusFilter, userName]);
+  }, [moduleTickets, ticketListSearch, searchText, ticketListPriorityFilter, ticketListStatusFilter, userName]);
 
   const visibleTicketList = filteredTicketList.slice(0, ticketListVisibleCount);
 
-  // Summary card metrics
-  const totalOpenTickets = tickets.length > 0 ? (tickets.length >= 100 ? tickets.length : 15050) : 15050;
-  const unassignedTicketsCount = tickets.filter((t) => !t.name || t.ticketStatus === "Created").length;
-  const slaRiskTicketsCount = tickets.filter((t) => getTicketSla(t).isUrgent).length;
-  const needsTriageTicketsCount = tickets.filter((t) => !t.ticketStatus || t.ticketStatus === "Created").length;
+  // Summary card metrics (based on module-wise tickets)
+  const totalOpenTickets = moduleTickets.length;
+  const unassignedTicketsCount = moduleTickets.filter((t) => !t?.name || String(t.name).trim() === "").length;
+  const slaRiskTicketsCount = moduleTickets.filter((t) => getTicketSla(t).isUrgent).length;
+  const needsTriageTicketsCount = moduleTickets.filter(
+    (t) => !t.ticketStatus || String(t.ticketStatus).trim().toLowerCase() === "created"
+  ).length;
 
   const handleTicketListRowClick = (ticket) => {
     const idx = filteredTickets.findIndex(
@@ -836,7 +854,7 @@ const ModuleLeadPage = () => {
             />
           ) : activeNav === "ticket-list" ? (
             <TicketList
-              tickets={tickets}
+              tickets={moduleTickets}
               filteredTicketList={filteredTicketList}
               visibleTicketList={visibleTicketList}
               ticketListVisibleCount={ticketListVisibleCount}
@@ -847,7 +865,7 @@ const ModuleLeadPage = () => {
               setTicketListStatusFilter={setTicketListStatusFilter}
               ticketListPriorityFilter={ticketListPriorityFilter}
               setTicketListPriorityFilter={setTicketListPriorityFilter}
-              loadingTickets={loadingTickets}
+              loadingTickets={loadingModuleTickets}
               formatPriorityCode={formatPriorityCode}
               getPriorityClass={getPriorityClass}
               getTicketSla={getTicketSla}

@@ -3,7 +3,6 @@ import { useNavigate, useLocation } from "react-router-dom";
 import "../Styles/LoginPage.css";
 import { Alert, LinearProgress } from "@mui/material";
 import { loginAPI } from "../Services/LoginAPI";
-import neoAiServiceDeskLogo from "../assets/neo-ai-service-desk-logo.png";
 
 const LoginPage = () => {
   const navigate = useNavigate();
@@ -256,15 +255,12 @@ const LoginPage = () => {
       {/* ── Right Form Panel (Light Mint / Soft Clean Background) ── */}
       <div className="lp-form-panel">
         <div className="lp-form-container">
-          {/* Product Heading Logo */}
+          {/* Product Heading */}
           <div className="lp-product-heading-wrap">
-            <div className="lp-product-heading-badge">
-              <img
-                src={neoAiServiceDeskLogo}
-                alt="Neo AI Service Desk"
-                className="lp-product-heading-logo"
-              />
-            </div>
+            <h2 className="lp-product-heading-title">
+              NEO <span className="lp-product-heading-accent">AI</span>{" "}
+              <span className="lp-product-heading-sub">Service Desk</span>
+            </h2>
           </div>
 
           {/* Header Above Form Card */}

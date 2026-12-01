@@ -373,7 +373,7 @@ const Notification = ({ currentNav, roleName }) => {
                     </div>
 
                     <div className="notif-card-meta">
-                      {item.reportedBy && <span>Reported by: <strong>{item.reportedBy}</strong></span>}
+                      {item.reportedBy && <span>created by: <strong>{item.reportedBy}</strong></span>}
                       {item.assignedGroup && <span>Module: <strong>{item.assignedGroup}</strong></span>}
                       {item.assignedTo && <span>Assigned to: <strong>{item.assignedTo}</strong></span>}
                     </div>

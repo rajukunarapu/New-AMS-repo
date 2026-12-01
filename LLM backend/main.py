@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 from routers import auth_router, chat_router, tickets_router, sla_router
 from services.sla_scheduler import sla_scheduler_instance
+from services.similar_ticket_sync import similarity_sync_worker
 from run_scheduler import setup_logging
 
 
@@ -30,9 +31,12 @@ async def lifespan(app: FastAPI):
     setup_logging()
     # Startup: start SLA Background Scheduler non-blockingly on the event loop
     await sla_scheduler_instance.start()
-    yield
-    # Shutdown: stop SLA Background Scheduler non-blockingly
-    await sla_scheduler_instance.stop()
+    try:
+        await similarity_sync_worker.start()
+        yield
+    finally:
+        await similarity_sync_worker.stop()
+        await sla_scheduler_instance.stop()
 
 
 app = FastAPI(

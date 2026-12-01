@@ -20,6 +20,25 @@
         <!-- AMS Backend Configuration (Default Port 91) -->
         <environmentVariable name="AMS_PORT" value="91" />
         <environmentVariable name="AMS_BASE_URL" value="http://localhost:91" />
+        <environmentVariable name="AMS_SIMILAR_TICKETS_ENABLED" value="false" />
+        <environmentVariable name="AMS_SIMILAR_TICKETS_MODE" value="pinecone" />
+        <environmentVariable name="PINECONE_INDEX_HOST" value="" />
+        <environmentVariable name="PINECONE_NAMESPACE" value="" />
+        <environmentVariable name="PINECONE_API_KEY" value="" />
+        <environmentVariable name="EMBEDDING_API_KEY" value="" />
+        <environmentVariable name="EMBEDDING_MODEL" value="nvidia/nemotron-3.5-embed-1b" />
+        <environmentVariable name="EMBEDDING_DIM" value="1024" />
+        <environmentVariable name="AMS_SIMILAR_TICKETS_MIN_SCORE" value="0.35" />
+        <environmentVariable name="AMS_RAG_MODULE_LEADS" value="" />
+        <environmentVariable name="AMS_RAG_CUSTOMERS_ENABLED" value="false" />
+        <environmentVariable name="AMS_RAG_DUPLICATE_CHECK_ENABLED" value="false" />
+        <environmentVariable name="AMS_RAG_LLM_ANSWERS_ENABLED" value="false" />
+        <environmentVariable name="AMS_RAG_SYNC_ENABLED" value="false" />
+        <environmentVariable name="AMS_RAG_SYNC_EMAIL" value="" />
+        <environmentVariable name="AMS_RAG_SYNC_PASSWORD" value="" />
+        <environmentVariable name="AMS_RAG_SYNC_APPROVED_CLIENTS" value="" />
+        <environmentVariable name="AMS_RAG_SYNC_APPROVED_TICKETS" value="" />
+        <environmentVariable name="AMS_RAG_SYNC_APPROVED_SOLUTIONS" value="false" />
 
         <!-- SLA Credentials -->
         <environmentVariable name="SLA_EMAIL" value="your-email@example.com" />

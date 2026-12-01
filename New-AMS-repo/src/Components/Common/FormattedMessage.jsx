@@ -489,7 +489,7 @@ export const MultiTicketTable = ({ tickets }) => {
           {tickets.map((row, idx) => {
             const ticketId = getFieldValue(row, ["ticketNo", "ticketId", "txnId", "id"]) || `T-${idx + 1}`;
             const client = getFieldValue(row, ["clientName", "client"]) || "—";
-            const type = getFieldValue(row, ["typeofticket", "typeOfTicket", "type", "ticketType", "ticket_type", "category", "ticketCategory", "issueType"]) || "Incident";
+            const type = getFieldValue(row, ["typeofticket", "typeOfTicket", "type", "ticketType", "ticket_type", "category", "ticketCategory", "issueType"]) || "Not recorded";
             const priority = getFieldValue(row, ["priority"]);
             const status = getFieldValue(row, ["ticketStatus", "status"]);
             const group = getFieldValue(row, ["assigntogroup", "group", "module"]) || "—";
@@ -668,6 +668,9 @@ export const FormattedMarkdown = ({ text }) => {
 
   lines.forEach((line, index) => {
     const trimmed = line.trim();
+    if (inList && !trimmed.startsWith("- ") && !trimmed.startsWith("* ")) {
+      flushList(index);
+    }
 
     const isTableLine = trimmed.startsWith("|") && (trimmed.endsWith("|") || trimmed.includes("|"));
 

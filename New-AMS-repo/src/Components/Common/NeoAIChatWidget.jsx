@@ -1,3 +1,4 @@
+import DraftSimilarTickets from "./DraftSimilarTickets";
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import "../../Styles/NeoAIChatWidget.css";
@@ -350,13 +351,14 @@ const NeoAIChatWidget = ({
                           )}
                         </div>
 
+                        <DraftSimilarTickets message={m} />
                         {/* Single Ticket Detail Card */}
-                        {m.sender === "bot" && m.data && Array.isArray(m.data) && m.data.length === 1 && (
+                        {m.sender === "bot" && m.actionType !== "draft_similar" && m.data && Array.isArray(m.data) && m.data.length === 1 && (
                           <SingleTicketCard ticket={m.data[0]} />
                         )}
 
                         {/* Multi Ticket Table */}
-                        {m.sender === "bot" && m.data && Array.isArray(m.data) && m.data.length > 1 && (
+                        {m.sender === "bot" && m.actionType !== "draft_similar" && m.data && Array.isArray(m.data) && m.data.length > 1 && (
                           <MultiTicketTable tickets={m.data} />
                         )}
 

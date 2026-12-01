@@ -10,6 +10,9 @@ from query_engine import process_ticket_query
 from models.schemas import ChatRequest, ChatResponse
 from services.classification_config import extract_requested_priorities
 from services.chat_orchestrator import sanitize_and_prune_history
+from services.draft_recommendations import draft_recommendations
+from services.ticket_insights import duplicate_ticket_warning, handle_ticket_insight, load_verified_ticket_scope, ticket_insight_intent
+from services.similar_ticket_sync import similarity_sync_worker
 from services.ticket_creator_service import (
     TicketSessionManager,
     is_ticket_creation_prompt,
@@ -76,6 +79,28 @@ class ChatService:
         ams = AMSApi(email=request.username)
         ams.token = token
  
+        insight = ticket_insight_intent(request.message, active_draft=bool(active_draft))
+        if insight and not incoming_screenshot:
+            try:
+                return await handle_ticket_insight(
+                    ams, request.message, intent=insight, username=request.username,
+                    session_id=request.session_id, draft=active_draft,
+                )
+            except AMSUnauthorized:
+                raise
+            except Exception:
+                return ChatResponse(
+                    success=False, response="AMS ticket insights are temporarily unavailable.",
+                    ticket_draft=active_draft, action_type="query",
+                )
+
+        if request.draft_action:
+            if request.draft_action not in {"search", "view", "continue", "edit", "resolved"}:
+                raise HTTPException(status_code=400, detail="Unknown draft action.")
+            if active_draft:
+                TicketSessionManager.set_draft(session_key, active_draft)
+            return await draft_recommendations(ams, request, active_draft, session_key)
+
         # 2. Check if user is an external customer (domain != neovatic.com)
         is_customer = is_customer_email(request.username)
         customer_client = None
@@ -274,6 +299,17 @@ class ChatService:
                         count=0
                     )
  
+                try:
+                    warning = await duplicate_ticket_warning(ams, request.username, request.session_id, active_draft)
+                except Exception:
+                    warning = None
+                if warning:
+                    TicketSessionManager.set_draft(session_key, active_draft)
+                    return ChatResponse(
+                        success=True, response=warning, ticket_draft=active_draft,
+                        action_type="ticket_preview", count=0,
+                    )
+
                 # All fields ready AND preview was shown & explicitly confirmed! Submit to /api/Ticket/CreateTicket
                 try:
                     finalized = await finalize_draft_fields(
@@ -299,6 +335,8 @@ class ChatService:
                         or "Created"
                     )
  
+                    similarity_sync_worker.enqueue(ticket_ref)
+
                     success_response = (
                         f"### Ticket Created Successfully in AMS\n\n"
                         f"Your ticket has been recorded in the live AMS database.\n\n"
@@ -434,48 +472,24 @@ class ChatService:
  
             # --- BRANCH 3: QUERY_TICKETS (Ticket search, status, count, filtering, analytics) ---
             else:
-                if is_customer and not customer_client:
+                _, role, tickets_data = await load_verified_ticket_scope(
+                    ams, request.username, require_customer_opt_in=False,
+                )
+                if role == "restricted":
                     raise HTTPException(status_code=403, detail="AMS customer organization could not be verified.")
-                tickets_data = await ams.get_tickets(timeout=10)
-
                 query_plan = decision.get("query_plan") or {}
- 
-                # Strict customer isolation: customer users can ONLY access their own client tickets
-                if is_customer and customer_client:
-                    client_clean = customer_client.strip().lower()
-                    target_client = query_plan.get("client")
-                    if target_client and str(target_client).strip().lower() != client_clean:
-                        return ChatResponse(
-                            success=True,
-                            response=(
-                                f"**Access Restricted:** Your account is associated with **{customer_client}**. "
-                                f"You can only view and manage tickets for **{customer_client}**."
-                            ),
-                            data=[],
-                            count=0,
-                            ticket_draft=None,
-                            action_type="query",
-                            error=None
-                        )
- 
-                    # Filter dataset strictly to customer's client
-                    tickets_data = [
-                        t for t in (tickets_data or [])
-                        if str(t.get("clientName", "")).strip().lower() == client_clean
-                    ]
-                    query_plan["client"] = customer_client
- 
+                if role == "customer":
                     if not tickets_data:
                         return ChatResponse(
-                            success=True,
-                            response=f"There are currently no tickets found in AMS for **{customer_client}**.",
-                            data=[],
-                            count=0,
-                            ticket_draft=None,
-                            action_type="query",
-                            error=None
+                            success=True, response="No tickets were found for your AMS organization.",
+                            data=[], count=0, action_type="query",
                         )
- 
+                    verified_client = tickets_data[0]["clientName"]
+                    target_client = query_plan.get("client")
+                    if target_client and str(target_client).strip().casefold() != verified_client.strip().casefold():
+                        raise HTTPException(status_code=403, detail="Ticket access is limited to your AMS organization.")
+                    query_plan["client"] = verified_client
+
                 answer_text, records_out = await execute_planned_ticket_query(
                     tickets_data=tickets_data or [],
                     query_plan=query_plan,

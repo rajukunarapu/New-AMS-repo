@@ -5,6 +5,13 @@ models/schemas.py - Exact Pydantic models for API request and response.
 from typing import List, Dict, Any, Optional, Union
 from pydantic import BaseModel, Field, field_validator
 
+
+class SimilarTicketsRequest(BaseModel):
+    description: str = Field(..., description="Ticket description used to find similar AMS tickets.")
+    ticketNo: Optional[str] = None
+    txnId: Optional[Union[int, str]] = None
+
+
 # --- Strict Allowed Ticket Types ---
 VALID_TICKET_TYPES = [
     "Incident",
@@ -59,6 +66,8 @@ def normalize_ticket_type(candidate: Optional[Any]) -> str:
 
 # --- Chat Request & Response Schemas ---
 class ChatRequest(BaseModel):
+    draft_action: Optional[str] = None
+    related_ticket_id: Optional[str] = None
     username: str = Field(..., description="User AMS username/email", example="jaswanth.b@neovatic.com")
     message: str = Field(..., description="Query message to the chatbot", example="Show all High priority tickets")
     Bearer: str = Field(..., description="AMS JWT Bearer authentication token", example="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...")

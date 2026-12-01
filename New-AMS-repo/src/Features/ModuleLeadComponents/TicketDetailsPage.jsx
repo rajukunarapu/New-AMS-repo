@@ -339,9 +339,9 @@ const TicketDetailsPage = ({
         <span className="cons-breadcrumb-curr">{currentTabLabel}</span>
       </div>
       <h1 className="mlp-page-title">{isModuleLead ? "Ticket Details" : "My Ticket Details"}</h1>
-      <p className="mlp-page-subtitle">
+      {/* <p className="mlp-page-subtitle">
         Four advisory actions. Every output is validated, carries a confidence score and its evidence — accept, edit or reject.
-      </p>
+      </p> */}
 
       {/* ALL TICKETS Section with Show More Button at Beginning */}
       <div className="mlp-tickets-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
@@ -1213,6 +1213,35 @@ const TicketDetailsPage = ({
                     </FormControl>
                   </div>
 
+                  {/* Type of Request */}
+                  <div className="mlp-td-form-field">
+                    <label className="mlp-td-form-label">
+                      Type of Request <span>*</span>
+                    </label>
+                    <FormControl size="small" fullWidth>
+                      <Select
+                        value={assignTypeOfTicket || ""}
+                        onChange={(e) => handleTypeOfRequestChange(e.target.value)}
+                        displayEmpty
+                        sx={muiSelectEnabledSx}
+                        MenuProps={menuProps}
+                      >
+                        <MenuItem value="" disabled sx={{ color: "#94a3b8", fontStyle: "italic" }}>
+                          Select Type of Request
+                        </MenuItem>
+                        <MenuItem value="Change Request" title="Change Request">
+                          Change Request
+                        </MenuItem>
+                        <MenuItem value="Incident" title="Incident">
+                          Incident
+                        </MenuItem>
+                        <MenuItem value="Service Request" title="Service Request">
+                          Service Request
+                        </MenuItem>
+                      </Select>
+                    </FormControl>
+                  </div>
+
                   {/* PRIORITY */}
                   <div className="mlp-td-form-field">
                     <label className="mlp-td-form-label">
@@ -1261,34 +1290,7 @@ const TicketDetailsPage = ({
                     </FormControl>
                   </div>
 
-                  {/* Type of Request */}
-                  <div className="mlp-td-form-field">
-                    <label className="mlp-td-form-label">
-                      Type of Request <span>*</span>
-                    </label>
-                    <FormControl size="small" fullWidth>
-                      <Select
-                        value={assignTypeOfTicket || ""}
-                        onChange={(e) => handleTypeOfRequestChange(e.target.value)}
-                        displayEmpty
-                        sx={muiSelectEnabledSx}
-                        MenuProps={menuProps}
-                      >
-                        <MenuItem value="" disabled sx={{ color: "#94a3b8", fontStyle: "italic" }}>
-                          Select Type of Request
-                        </MenuItem>
-                        <MenuItem value="Change Request" title="Change Request">
-                          Change Request
-                        </MenuItem>
-                        <MenuItem value="Incident" title="Incident">
-                          Incident
-                        </MenuItem>
-                        <MenuItem value="Service Request" title="Service Request">
-                          Service Request
-                        </MenuItem>
-                      </Select>
-                    </FormControl>
-                  </div>
+                  
                 </div>
 
                 {/* Work Note */}

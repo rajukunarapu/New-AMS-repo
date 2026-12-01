@@ -367,7 +367,7 @@ const WorkflowDatePicker = ({
 };
 
 const STEP_TICKET_STATUS_OPTIONS = {
-  step3: ["Inprocess", "WCA : Awaiting User Input"],
+  step3: ["Inprocess", "WCA:  Awaiting User Input"],
   step4: ["In Proc: Functional Analysis"],
   step5: ["In Proc:  Technical Development"],
   step6: ["In Proc: Functional Design"],
@@ -659,22 +659,22 @@ const DeliveryWorkflow = ({
   const [ackAttachment, setAckAttachment] = useState(null);
   const [ackAttachmentName, setAckAttachmentName] = useState("");
   const [ackCompleted, setAckCompleted] = useState(false);
-  const [brdExpanded, setBrdExpanded] = useState(true);
   const [brdPreviewOpen, setBrdPreviewOpen] = useState(false);
   const [expandedSteps, setExpandedSteps] = useState({
-    step1: true,
-    step2: true,
-    step3: true,
-    step4: true,
-    step5: true,
-    step6: true,
-    step7: true,
-    step8: true,
-    step9: true,
-    step10: true,
+    step1: false,
+    step2: false,
+    step3: false,
+    step4: false,
+    step5: false,
+    step6: false,
+    step7: false,
+    step8: false,
+    step9: false,
+    step10: false,
   });
 
   const toggleStepExpand = (stepKey) => {
+    if (isStepLocked(stepKey)) return;
     setExpandedSteps((prev) => ({
       ...prev,
       [stepKey]: !prev[stepKey],
@@ -782,7 +782,7 @@ const DeliveryWorkflow = ({
     step6: { days: "", hours: "", responsible: defaultConsultant, status: "", ticketStatus: "", stepStatus: "Pending", endDate: "", attachment: null, attachmentName: "" },
     step7: { days: "", hours: "", responsible: defaultConsultant, status: "", ticketStatus: "", stepStatus: "Pending", endDate: "", attachment: null, attachmentName: "" },
     step8: { days: "", hours: "", responsible: defaultConsultant, status: "", ticketStatus: "", stepStatus: "Pending", endDate: "", attachment: null, attachmentName: "" },
-    step9: { days: "", hours: "", responsible: defaultConsultant, status: "", ticketStatus: "", stepStatus: "Pending", endDate: "", attachment: null, attachmentName: "" },
+    step9: { days: "", hours: "", responsible: defaultConsultant, status: "", ticketStatus: "", stepStatus: "Pending", endDate: "", attachment: null, attachmentName: "", submissionAction: "" },
     step10: { days: "", hours: "", responsible: defaultConsultant, status: "", ticketStatus: "", stepStatus: "Pending", endDate: "", remarks: "", attachment: null, attachmentName: "" },
   });
 
@@ -1360,6 +1360,26 @@ const DeliveryWorkflow = ({
               }
             }
 
+            let custSubmissionAction = "";
+            if (i === 9) {
+              const rawCustSubAction =
+                rec.submissionAction ??
+                rec.SubmissionAction ??
+                rec.customerSubmissionAction ??
+                resp?.data?.submissionAction ??
+                resp?.data?.SubmissionAction ??
+                selectedWorkflowTicket?.submissionAction ??
+                "";
+              if (
+                rawCustSubAction !== null &&
+                rawCustSubAction !== undefined &&
+                String(rawCustSubAction).trim() !== "" &&
+                String(rawCustSubAction).trim().toLowerCase() !== "null"
+              ) {
+                custSubmissionAction = String(rawCustSubAction).trim();
+              }
+            }
+
             updatedSteps[stepKey] = {
               days: mappedDays,
               hours: mappedHours,
@@ -1373,6 +1393,7 @@ const DeliveryWorkflow = ({
               attachmentName: rec.attachment ? String(rec.attachment).split(/[\\/]/).pop() : (rec.attachmentName || ""),
               attachmentURL: rec.attachmentURL || rec.attachmentUrl || rec.AttachmentURL || "",
               ...(i === 2 ? { customerActionforBRD: custBrdAction } : {}),
+              ...(i === 9 ? { submissionAction: custSubmissionAction } : {}),
             };
           }
         } else {
@@ -1434,6 +1455,19 @@ const DeliveryWorkflow = ({
       const isNewTicket = prevTicketIdRef.current !== currentTicketId;
       if (!isNewTicket && prevTicketIdRef.current !== null) return;
       prevTicketIdRef.current = currentTicketId;
+
+      setExpandedSteps({
+        step1: false,
+        step2: false,
+        step3: false,
+        step4: false,
+        step5: false,
+        step6: false,
+        step7: false,
+        step8: false,
+        step9: false,
+        step10: false,
+      });
 
       const initialType =
         selectedWorkflowTicket.typeofTicket ||
@@ -1691,6 +1725,7 @@ const DeliveryWorkflow = ({
           }));
         }
         await fetchWorkflowData(ticketId, selectedWorkflowTicket);
+        openNextStepAfter(stepKey);
       } else {
         const isSuccessMsg = resp?.message && (resp.message.toLowerCase().includes("success") || resp.message.toLowerCase().includes("saved"));
         showStepAlert(stepKey, isSuccessMsg ? "success" : "error", resp?.message || `Failed to record ${docType}.`);
@@ -1714,6 +1749,7 @@ const DeliveryWorkflow = ({
             }));
           }
           await fetchWorkflowData(ticketId, selectedWorkflowTicket);
+          openNextStepAfter(stepKey);
         }
       }
     } catch (err) {
@@ -1845,6 +1881,80 @@ const DeliveryWorkflow = ({
 
     // Change Request (or default): All 10 steps are Mandatory
     return "Mandatory";
+  };
+
+  // Render inline customer action status pill beside BRD / Submission title only after consultant performs the step
+  const renderCustomerActionPill = (stepKey, actionVal) => {
+    const isStepDone = Boolean(hasStepRecord[stepKey] || completedSteps[stepKey]);
+    if (!isStepDone) return null;
+
+    if (actionVal) {
+      return (
+        <span className="mlp-dw-step-submitted-pill" onClick={(e) => e.stopPropagation()}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+          <span>Customer action is submitted: <strong>{actionVal}</strong></span>
+        </span>
+      );
+    }
+
+    return (
+      <span className="mlp-dw-step-pending-pill" onClick={(e) => e.stopPropagation()}>
+        <span className="mlp-dw-step-pending-dot" />
+        <span>Customer action is not submitted</span>
+      </span>
+    );
+  };
+
+  // Sequential step locking: Mandatory steps are locked/greyed out until all prior Mandatory steps are completed.
+  // Optional steps are never greyed out and can be performed anytime.
+  const isStepLocked = (stepKey) => {
+    const reqType = getStepRequirementType(stepKey);
+    if (reqType === "Optional") return false;
+    if (Boolean(hasStepRecord[stepKey] || completedSteps[stepKey])) return false;
+
+    const stepIdx = WORKFLOW_10_STEPS.findIndex((s) => s.key === stepKey);
+    if (stepIdx <= 0) return false;
+
+    for (let i = 0; i < stepIdx; i++) {
+      const prevKey = WORKFLOW_10_STEPS[i].key;
+      if (getStepRequirementType(prevKey) === "Mandatory") {
+        const prevDone = Boolean(hasStepRecord[prevKey] || completedSteps[prevKey]);
+        if (!prevDone) return true;
+      }
+    }
+    return false;
+  };
+
+  // Collapse all steps and automatically open the next uncompleted mandatory step after completing a step
+  const openNextStepAfter = (completedKey) => {
+    const currIdx = WORKFLOW_10_STEPS.findIndex((s) => s.key === completedKey);
+    let nextToOpen = null;
+    for (let i = currIdx + 1; i < WORKFLOW_10_STEPS.length; i++) {
+      const candidateKey = WORKFLOW_10_STEPS[i].key;
+      const candidateDone = Boolean(hasStepRecord[candidateKey] || completedSteps[candidateKey]);
+      if (!candidateDone && getStepRequirementType(candidateKey) === "Mandatory") {
+        nextToOpen = candidateKey;
+        break;
+      }
+    }
+    const nextExpanded = {
+      step1: false,
+      step2: false,
+      step3: false,
+      step4: false,
+      step5: false,
+      step6: false,
+      step7: false,
+      step8: false,
+      step9: false,
+      step10: false,
+    };
+    if (nextToOpen) {
+      nextExpanded[nextToOpen] = true;
+    }
+    setExpandedSteps(nextExpanded);
   };
 
   // Helper renderer for step status badge (Completed / Not Performed / Pending) & Requirement tag (Mandatory / Optional)
@@ -2204,7 +2314,7 @@ const DeliveryWorkflow = ({
         ) : (
           <>
         {/* Step 01: TICKET ACK */}
-        <div className="mlp-dw-step-card mlp-dw-brd-card">
+        <div className={`mlp-dw-step-card mlp-dw-brd-card${isStepLocked("step1") ? " mlp-dw-step-locked" : ""}`}>
           <div className="mlp-dw-step-top">
             <div className="mlp-dw-brd-header-left">
               <span className="mlp-dw-brd-num">01</span>
@@ -2216,13 +2326,14 @@ const DeliveryWorkflow = ({
                 <div
                   className="mlp-dw-brd-heading-row"
                   onClick={() => toggleStepExpand("step1")}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: isStepLocked("step1") ? "not-allowed" : "pointer" }}
                 >
                   <h3 className="mlp-dw-brd-heading">Ticket Acknowledgement</h3>
                   <button
                     type="button"
                     className="mlp-dw-brd-toggle-btn"
                     aria-label="Toggle Ticket ACK details"
+                    disabled={isStepLocked("step1")}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleStepExpand("step1");
@@ -2238,7 +2349,7 @@ const DeliveryWorkflow = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{
-                        transform: expandedSteps.step1 ? "rotate(0deg)" : "rotate(180deg)",
+                        transform: !isStepLocked("step1") && expandedSteps.step1 ? "rotate(0deg)" : "rotate(180deg)",
                         transition: "transform 0.2s ease",
                       }}
                     >
@@ -2254,7 +2365,7 @@ const DeliveryWorkflow = ({
             {renderStepBadge("step1")}
           </div>
 
-          {expandedSteps.step1 && (
+          {!isStepLocked("step1") && expandedSteps.step1 && (
             <>
               <div className="mlp-dw-form-row mlp-dw-brd-form-row mlp-dw-ack-form-grid">
                 {/* 1. Acknowledgement sent on */}
@@ -2467,7 +2578,7 @@ const DeliveryWorkflow = ({
         </div>
 
         {/* Step 02: BRD */}
-        <div className="mlp-dw-step-card mlp-dw-brd-card">
+        <div className={`mlp-dw-step-card mlp-dw-brd-card${isStepLocked("step2") ? " mlp-dw-step-locked" : ""}`}>
           <div className="mlp-dw-step-top">
             <div className="mlp-dw-brd-header-left">
               <span className="mlp-dw-brd-num">02</span>
@@ -2478,17 +2589,18 @@ const DeliveryWorkflow = ({
                 </div>
                 <div
                   className="mlp-dw-brd-heading-row"
-                  onClick={() => setBrdExpanded((prev) => !prev)}
-                  style={{ cursor: "pointer" }}
+                  onClick={() => toggleStepExpand("step2")}
+                  style={{ cursor: isStepLocked("step2") ? "not-allowed" : "pointer" }}
                 >
                   <h3 className="mlp-dw-brd-heading">Business Requirements Document</h3>
                   <button
                     type="button"
                     className="mlp-dw-brd-toggle-btn"
                     aria-label="Toggle BRD details"
+                    disabled={isStepLocked("step2")}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setBrdExpanded((prev) => !prev);
+                      toggleStepExpand("step2");
                     }}
                   >
                     <svg
@@ -2501,13 +2613,14 @@ const DeliveryWorkflow = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{
-                        transform: brdExpanded ? "rotate(0deg)" : "rotate(180deg)",
+                        transform: !isStepLocked("step2") && expandedSteps.step2 ? "rotate(0deg)" : "rotate(180deg)",
                         transition: "transform 0.2s ease",
                       }}
                     >
                       <polyline points="18 15 12 9 6 15" />
                     </svg>
                   </button>
+                  {renderCustomerActionPill("step2", stepsState.step2.customerActionforBRD)}
                 </div>
                 <p className="mlp-dw-step-desc">
                   Capture the business requirements and align the delivery team on the expected outcome.
@@ -2517,7 +2630,7 @@ const DeliveryWorkflow = ({
             {renderStepBadge("step2")}
           </div>
 
-          {brdExpanded && (
+          {!isStepLocked("step2") && expandedSteps.step2 && (
             <>
               <div className="mlp-dw-form-row mlp-dw-brd-form-row">
                 {/* 1. Start Date Field */}
@@ -2917,15 +3030,6 @@ const DeliveryWorkflow = ({
                 </div>
               )}
 
-              {stepsState.step2.customerActionforBRD && (
-                <div className="mlp-dw-step-submitted-note">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                  <span>Customer action is submitted: <strong>{stepsState.step2.customerActionforBRD}</strong></span>
-                </div>
-              )}
-
               <div className="mlp-dw-step-footer mlp-dw-brd-footer">
                 <button
                   type="button"
@@ -2965,7 +3069,7 @@ const DeliveryWorkflow = ({
         </div>
 
         {/* Step 03: BUD */}
-        <div className="mlp-dw-step-card mlp-dw-brd-card">
+        <div className={`mlp-dw-step-card mlp-dw-brd-card${isStepLocked("step3") ? " mlp-dw-step-locked" : ""}`}>
           <div className="mlp-dw-step-top">
             <div className="mlp-dw-brd-header-left">
               <span className="mlp-dw-brd-num">03</span>
@@ -2977,13 +3081,14 @@ const DeliveryWorkflow = ({
                 <div
                   className="mlp-dw-brd-heading-row"
                   onClick={() => toggleStepExpand("step3")}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: isStepLocked("step3") ? "not-allowed" : "pointer" }}
                 >
                   <h3 className="mlp-dw-brd-heading">Budget & Effort Estimate</h3>
                   <button
                     type="button"
                     className="mlp-dw-brd-toggle-btn"
                     aria-label="Toggle BUD details"
+                    disabled={isStepLocked("step3")}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleStepExpand("step3");
@@ -2999,7 +3104,7 @@ const DeliveryWorkflow = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{
-                        transform: expandedSteps.step3 ? "rotate(0deg)" : "rotate(180deg)",
+                        transform: !isStepLocked("step3") && expandedSteps.step3 ? "rotate(0deg)" : "rotate(180deg)",
                         transition: "transform 0.2s ease",
                       }}
                     >
@@ -3015,7 +3120,7 @@ const DeliveryWorkflow = ({
             {renderStepBadge("step3")}
           </div>
 
-          {expandedSteps.step3 && (
+          {!isStepLocked("step3") && expandedSteps.step3 && (
             <>
               <div className="mlp-dw-form-row mlp-dw-brd-form-row">
                 <div className="mlp-dw-field-group">
@@ -3323,7 +3428,7 @@ const DeliveryWorkflow = ({
         </div>
 
         {/* Step 04: FS */}
-        <div className="mlp-dw-step-card mlp-dw-brd-card">
+        <div className={`mlp-dw-step-card mlp-dw-brd-card${isStepLocked("step4") ? " mlp-dw-step-locked" : ""}`}>
           <div className="mlp-dw-step-top">
             <div className="mlp-dw-brd-header-left">
               <span className="mlp-dw-brd-num">04</span>
@@ -3335,13 +3440,14 @@ const DeliveryWorkflow = ({
                 <div
                   className="mlp-dw-brd-heading-row"
                   onClick={() => toggleStepExpand("step4")}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: isStepLocked("step4") ? "not-allowed" : "pointer" }}
                 >
                   <h3 className="mlp-dw-brd-heading">Functional Specification</h3>
                   <button
                     type="button"
                     className="mlp-dw-brd-toggle-btn"
                     aria-label="Toggle FS details"
+                    disabled={isStepLocked("step4")}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleStepExpand("step4");
@@ -3357,7 +3463,7 @@ const DeliveryWorkflow = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{
-                        transform: expandedSteps.step4 ? "rotate(0deg)" : "rotate(180deg)",
+                        transform: !isStepLocked("step4") && expandedSteps.step4 ? "rotate(0deg)" : "rotate(180deg)",
                         transition: "transform 0.2s ease",
                       }}
                     >
@@ -3373,7 +3479,7 @@ const DeliveryWorkflow = ({
             {renderStepBadge("step4")}
           </div>
 
-          {expandedSteps.step4 && (
+          {!isStepLocked("step4") && expandedSteps.step4 && (
             <>
               <div className="mlp-dw-form-row mlp-dw-brd-form-row">
                 <div className="mlp-dw-field-group">
@@ -3570,7 +3676,7 @@ const DeliveryWorkflow = ({
         </div>
 
         {/* Step 05: TS */}
-        <div className="mlp-dw-step-card mlp-dw-brd-card">
+        <div className={`mlp-dw-step-card mlp-dw-brd-card${isStepLocked("step5") ? " mlp-dw-step-locked" : ""}`}>
           <div className="mlp-dw-step-top">
             <div className="mlp-dw-brd-header-left">
               <span className="mlp-dw-brd-num">05</span>
@@ -3582,13 +3688,14 @@ const DeliveryWorkflow = ({
                 <div
                   className="mlp-dw-brd-heading-row"
                   onClick={() => toggleStepExpand("step5")}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: isStepLocked("step5") ? "not-allowed" : "pointer" }}
                 >
                   <h3 className="mlp-dw-brd-heading">Technical Specification</h3>
                   <button
                     type="button"
                     className="mlp-dw-brd-toggle-btn"
                     aria-label="Toggle TS details"
+                    disabled={isStepLocked("step5")}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleStepExpand("step5");
@@ -3604,7 +3711,7 @@ const DeliveryWorkflow = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{
-                        transform: expandedSteps.step5 ? "rotate(0deg)" : "rotate(180deg)",
+                        transform: !isStepLocked("step5") && expandedSteps.step5 ? "rotate(0deg)" : "rotate(180deg)",
                         transition: "transform 0.2s ease",
                       }}
                     >
@@ -3620,7 +3727,7 @@ const DeliveryWorkflow = ({
             {renderStepBadge("step5")}
           </div>
 
-          {expandedSteps.step5 && (
+          {!isStepLocked("step5") && expandedSteps.step5 && (
             <>
               <div className="mlp-dw-form-row mlp-dw-brd-form-row">
                 <div className="mlp-dw-field-group">
@@ -3817,7 +3924,7 @@ const DeliveryWorkflow = ({
         </div>
 
         {/* Step 06: CONFIG */}
-        <div className="mlp-dw-step-card mlp-dw-brd-card">
+        <div className={`mlp-dw-step-card mlp-dw-brd-card${isStepLocked("step6") ? " mlp-dw-step-locked" : ""}`}>
           <div className="mlp-dw-step-top">
             <div className="mlp-dw-brd-header-left">
               <span className="mlp-dw-brd-num">06</span>
@@ -3829,13 +3936,14 @@ const DeliveryWorkflow = ({
                 <div
                   className="mlp-dw-brd-heading-row"
                   onClick={() => toggleStepExpand("step6")}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: isStepLocked("step6") ? "not-allowed" : "pointer" }}
                 >
                   <h3 className="mlp-dw-brd-heading">Configuration</h3>
                   <button
                     type="button"
                     className="mlp-dw-brd-toggle-btn"
                     aria-label="Toggle CONFIG details"
+                    disabled={isStepLocked("step6")}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleStepExpand("step6");
@@ -3851,7 +3959,7 @@ const DeliveryWorkflow = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{
-                        transform: expandedSteps.step6 ? "rotate(0deg)" : "rotate(180deg)",
+                        transform: !isStepLocked("step6") && expandedSteps.step6 ? "rotate(0deg)" : "rotate(180deg)",
                         transition: "transform 0.2s ease",
                       }}
                     >
@@ -3867,7 +3975,7 @@ const DeliveryWorkflow = ({
             {renderStepBadge("step6")}
           </div>
 
-          {expandedSteps.step6 && (
+          {!isStepLocked("step6") && expandedSteps.step6 && (
             <>
               <div className="mlp-dw-form-row mlp-dw-brd-form-row">
                 <div className="mlp-dw-field-group">
@@ -4064,7 +4172,7 @@ const DeliveryWorkflow = ({
         </div>
 
         {/* Step 07: TEST INTERNAL */}
-        <div className="mlp-dw-step-card mlp-dw-brd-card">
+        <div className={`mlp-dw-step-card mlp-dw-brd-card${isStepLocked("step7") ? " mlp-dw-step-locked" : ""}`}>
           <div className="mlp-dw-step-top">
             <div className="mlp-dw-brd-header-left">
               <span className="mlp-dw-brd-num">07</span>
@@ -4076,13 +4184,14 @@ const DeliveryWorkflow = ({
                 <div
                   className="mlp-dw-brd-heading-row"
                   onClick={() => toggleStepExpand("step7")}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: isStepLocked("step7") ? "not-allowed" : "pointer" }}
                 >
                   <h3 className="mlp-dw-brd-heading">Internal Testing</h3>
                   <button
                     type="button"
                     className="mlp-dw-brd-toggle-btn"
                     aria-label="Toggle TEST INTERNAL details"
+                    disabled={isStepLocked("step7")}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleStepExpand("step7");
@@ -4098,7 +4207,7 @@ const DeliveryWorkflow = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{
-                        transform: expandedSteps.step7 ? "rotate(0deg)" : "rotate(180deg)",
+                        transform: !isStepLocked("step7") && expandedSteps.step7 ? "rotate(0deg)" : "rotate(180deg)",
                         transition: "transform 0.2s ease",
                       }}
                     >
@@ -4114,7 +4223,7 @@ const DeliveryWorkflow = ({
             {renderStepBadge("step7")}
           </div>
 
-          {expandedSteps.step7 && (
+          {!isStepLocked("step7") && expandedSteps.step7 && (
             <>
               <div className="mlp-dw-form-row mlp-dw-brd-form-row">
                 <div className="mlp-dw-field-group">
@@ -4311,7 +4420,7 @@ const DeliveryWorkflow = ({
         </div>
 
         {/* Step 08: U. MANUAL */}
-        <div className="mlp-dw-step-card mlp-dw-brd-card">
+        <div className={`mlp-dw-step-card mlp-dw-brd-card${isStepLocked("step8") ? " mlp-dw-step-locked" : ""}`}>
           <div className="mlp-dw-step-top">
             <div className="mlp-dw-brd-header-left">
               <span className="mlp-dw-brd-num">08</span>
@@ -4323,13 +4432,14 @@ const DeliveryWorkflow = ({
                 <div
                   className="mlp-dw-brd-heading-row"
                   onClick={() => toggleStepExpand("step8")}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: isStepLocked("step8") ? "not-allowed" : "pointer" }}
                 >
                   <h3 className="mlp-dw-brd-heading">User Manual</h3>
                   <button
                     type="button"
                     className="mlp-dw-brd-toggle-btn"
                     aria-label="Toggle U. MANUAL details"
+                    disabled={isStepLocked("step8")}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleStepExpand("step8");
@@ -4345,7 +4455,7 @@ const DeliveryWorkflow = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{
-                        transform: expandedSteps.step8 ? "rotate(0deg)" : "rotate(180deg)",
+                        transform: !isStepLocked("step8") && expandedSteps.step8 ? "rotate(0deg)" : "rotate(180deg)",
                         transition: "transform 0.2s ease",
                       }}
                     >
@@ -4361,7 +4471,7 @@ const DeliveryWorkflow = ({
             {renderStepBadge("step8")}
           </div>
 
-          {expandedSteps.step8 && (
+          {!isStepLocked("step8") && expandedSteps.step8 && (
             <>
               <div className="mlp-dw-form-row mlp-dw-brd-form-row">
                 <div className="mlp-dw-field-group">
@@ -4558,7 +4668,7 @@ const DeliveryWorkflow = ({
         </div>
 
         {/* Step 09: SUBMISSION */}
-        <div className="mlp-dw-step-card mlp-dw-brd-card">
+        <div className={`mlp-dw-step-card mlp-dw-brd-card${isStepLocked("step9") ? " mlp-dw-step-locked" : ""}`}>
           <div className="mlp-dw-step-top">
             <div className="mlp-dw-brd-header-left">
               <span className="mlp-dw-brd-num">09</span>
@@ -4570,13 +4680,14 @@ const DeliveryWorkflow = ({
                 <div
                   className="mlp-dw-brd-heading-row"
                   onClick={() => toggleStepExpand("step9")}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: isStepLocked("step9") ? "not-allowed" : "pointer" }}
                 >
                   <h3 className="mlp-dw-brd-heading">Submission</h3>
                   <button
                     type="button"
                     className="mlp-dw-brd-toggle-btn"
                     aria-label="Toggle SUBMISSION details"
+                    disabled={isStepLocked("step9")}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleStepExpand("step9");
@@ -4592,13 +4703,14 @@ const DeliveryWorkflow = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{
-                        transform: expandedSteps.step9 ? "rotate(0deg)" : "rotate(180deg)",
+                        transform: !isStepLocked("step9") && expandedSteps.step9 ? "rotate(0deg)" : "rotate(180deg)",
                         transition: "transform 0.2s ease",
                       }}
                     >
                       <polyline points="18 15 12 9 6 15" />
                     </svg>
                   </button>
+                  {renderCustomerActionPill("step9", stepsState.step9.submissionAction)}
                 </div>
                 <p className="mlp-dw-step-desc">
                   Package the final materials and submit the completed work for customer review.
@@ -4608,7 +4720,7 @@ const DeliveryWorkflow = ({
             {renderStepBadge("step9")}
           </div>
 
-          {expandedSteps.step9 && (
+          {!isStepLocked("step9") && expandedSteps.step9 && (
             <>
               <div className="mlp-dw-form-row mlp-dw-brd-form-row">
                 <div className="mlp-dw-field-group">
@@ -4805,7 +4917,7 @@ const DeliveryWorkflow = ({
         </div>
 
         {/* Step 10: VA */}
-        <div className="mlp-dw-step-card mlp-dw-brd-card">
+        <div className={`mlp-dw-step-card mlp-dw-brd-card${isStepLocked("step10") ? " mlp-dw-step-locked" : ""}`}>
           <div className="mlp-dw-step-top">
             <div className="mlp-dw-brd-header-left">
               <span className="mlp-dw-brd-num">10</span>
@@ -4817,13 +4929,14 @@ const DeliveryWorkflow = ({
                 <div
                   className="mlp-dw-brd-heading-row"
                   onClick={() => toggleStepExpand("step10")}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: isStepLocked("step10") ? "not-allowed" : "pointer" }}
                 >
                   <h3 className="mlp-dw-brd-heading">Validation & Acceptance</h3>
                   <button
                     type="button"
                     className="mlp-dw-brd-toggle-btn"
                     aria-label="Toggle VA details"
+                    disabled={isStepLocked("step10")}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleStepExpand("step10");
@@ -4839,7 +4952,7 @@ const DeliveryWorkflow = ({
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       style={{
-                        transform: expandedSteps.step10 ? "rotate(0deg)" : "rotate(180deg)",
+                        transform: !isStepLocked("step10") && expandedSteps.step10 ? "rotate(0deg)" : "rotate(180deg)",
                         transition: "transform 0.2s ease",
                       }}
                     >
@@ -4855,7 +4968,7 @@ const DeliveryWorkflow = ({
             {renderStepBadge("step10")}
           </div>
 
-          {expandedSteps.step10 && (
+          {!isStepLocked("step10") && expandedSteps.step10 && (
             <>
               <div className="mlp-dw-form-row mlp-dw-brd-form-row">
                 <div className="mlp-dw-field-group">

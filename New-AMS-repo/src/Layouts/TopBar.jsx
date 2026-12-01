@@ -4,6 +4,8 @@ import { useNavigate, useLocation } from "react-router-dom";
 import "../Styles/ConsultantPage.css";
 import { getUserInfo } from '../Utils/GetUserInfoHelper';
 import { useTheme } from '../Context/ThemeContext';
+import { getConsultantNotifications } from '../Utils/GetConsultantNotifications';
+import { getModuleLeadNotifications } from '../Utils/GetModuleLeadNotifications';
 
 // Helper to determine the console configuration and role based on current pathname
 const getConsoleInfo = (pathname) => {
@@ -129,6 +131,68 @@ const TopBar = ({ setSearchText, searchText, onNotificationClick }) => {
     // Theme hook
     const { toggleTheme, isDark } = useTheme();
 
+    // Role-specific unread notification count
+    const [notifItems, setNotifItems] = useState([]);
+    const [notifTick, setNotifTick] = useState(0);
+
+    const pathLower = (location.pathname || "").toLowerCase();
+    const isConsultantRoute = pathLower.includes("consultant");
+    const isModuleLeadRoute = pathLower.includes("modulelead");
+
+    useEffect(() => {
+        if (!isConsultantRoute && !isModuleLeadRoute) {
+            setNotifItems([]);
+            return;
+        }
+        let cancelled = false;
+        (async () => {
+            try {
+                const list = isModuleLeadRoute
+                    ? await getModuleLeadNotifications()
+                    : await getConsultantNotifications();
+                if (!cancelled) {
+                    setNotifItems(Array.isArray(list) ? list : []);
+                }
+            } catch {
+                if (!cancelled) setNotifItems([]);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [isConsultantRoute, isModuleLeadRoute]);
+
+    useEffect(() => {
+        const handleNotifUpdate = () => setNotifTick((t) => t + 1);
+        window.addEventListener("ams-notifications-updated", handleNotifUpdate);
+        return () => window.removeEventListener("ams-notifications-updated", handleNotifUpdate);
+    }, []);
+
+    const unreadNotifCount = React.useMemo(() => {
+        if ((!isConsultantRoute && !isModuleLeadRoute) || notifItems.length === 0) return 0;
+        const resolvedRole = isModuleLeadRoute ? "MODULE LEAD" : "CONSULTANT";
+        const email = (localStorage.getItem("userEmail") || "").trim().toLowerCase();
+        const mod = (localStorage.getItem("userModule") || localStorage.getItem("module") || "").trim().toLowerCase();
+        const userIdentity = isModuleLeadRoute ? mod || email || "default" : email || "default";
+
+        let readList = [];
+        let deletedList = [];
+        try {
+            readList = JSON.parse(localStorage.getItem(`ams_notif_read_${resolvedRole}_${userIdentity}`) || "[]");
+            deletedList = JSON.parse(localStorage.getItem(`ams_notif_deleted_${resolvedRole}_${userIdentity}`) || "[]");
+        } catch {
+            readList = [];
+            deletedList = [];
+        }
+        const readSet = new Set(Array.isArray(readList) ? readList : []);
+        const deletedSet = new Set(Array.isArray(deletedList) ? deletedList : []);
+
+        return notifItems.filter((item) => {
+            const id = `${item?.ticketId || ""}_${item?.ticketStatus || ""}_${item?.reportedDate || ""}_${item?.assignedTo || ""}`;
+            return !deletedSet.has(id) && !readSet.has(id);
+        }).length;
+    }, [notifItems, isConsultantRoute, isModuleLeadRoute, notifTick]);
+
     // Outside click & Escape key listeners for popover
     useEffect(() => {
         const handleClickOutside = (event) => {
@@ -194,7 +258,7 @@ const TopBar = ({ setSearchText, searchText, onNotificationClick }) => {
                     {/* notifications */}
                     <button
                         type="button"
-                        className="mlp-icon-btn"
+                        className="mlp-icon-btn mlp-notif-icon-btn"
                         title="Notifications"
                         onClick={handleNotificationClick}
                     >
@@ -202,6 +266,11 @@ const TopBar = ({ setSearchText, searchText, onNotificationClick }) => {
                             <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                             <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                         </svg>
+                        {unreadNotifCount > 0 && (
+                            <span className="mlp-notif-count-badge">
+                                {unreadNotifCount > 99 ? "99+" : unreadNotifCount}
+                            </span>
+                        )}
                     </button>
 
                     {/* Home */}
@@ -220,7 +289,7 @@ const TopBar = ({ setSearchText, searchText, onNotificationClick }) => {
                     </button>
 
                     {/* Forward */}
-                    <button type="button" className="mlp-icon-btn" title="Forward">
+                    <button type="button" className="mlp-icon-btn" title="Forward" onClick={() => navigate(1)}>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
                             <polyline points="9 18 15 12 9 6" />
                         </svg>

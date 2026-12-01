@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import "../Styles/LoginPage.css";
 import { Alert, LinearProgress } from "@mui/material";
 import { loginAPI } from "../Services/LoginAPI";
+import neoAiServiceDeskLogo from "../assets/neo-ai-service-desk-logo.png";
 
 const LoginPage = () => {
   const navigate = useNavigate();
@@ -65,7 +66,7 @@ const LoginPage = () => {
       if (normalizedRole === "sla admin") {
         return "/SLAFramework";
       }
-      if (normalizedRole === "executive sponser") {
+      if (normalizedRole === "sdm") {
         return "/ExecutiveSponser";
       }
     }
@@ -109,6 +110,7 @@ const LoginPage = () => {
         const returnedUserId = response.userId ?? response.data?.userId ?? "";
 
         localStorage.setItem("userEmail", email.trim());
+        localStorage.setItem("userModule", response.data?.module || "");
         localStorage.setItem("token", response.token);
         localStorage.setItem("tokenTime", Date.now().toString());
         if (returnedUserId !== null && returnedUserId !== undefined && returnedUserId !== "") {
@@ -196,13 +198,13 @@ const LoginPage = () => {
 
           {/* Hero Main Copy */}
           <div className="lp-hero-main-copy">
-            <div className="lp-eyebrow-badge">SERVICE INTELLIGENCE, SIMPLIFIED</div>
+            <div className="lp-eyebrow-badge">NEXT-GEN SERVICE INTELLIGENCE</div>
             <h1 className="lp-hero-heading">
-              Every ticket understood. Every step governed.
+              Every ticket understood. Every SLA protected.
             </h1>
-            <p className="lp-hero-description">
+            {/* <p className="lp-hero-description">
               A calm, connected command center for teams that care about resolution, accountability, and momentum.
-            </p>
+            </p> */}
           </div>
 
           {/* 3 Feature Cards */}
@@ -217,8 +219,8 @@ const LoginPage = () => {
                   <polyline points="20 6 9 17 4 12" />
                 </svg>
               </div>
-              <div className="lp-feature-card-title">Single sign-on</div>
-              <div className="lp-feature-card-desc">One secure identity for every workspace.</div>
+              <div className="lp-feature-card-title">Neo AI Assistant</div>
+              <div className="lp-feature-card-desc">AI turns plain-language issues into structured ticket drafts instantly.</div>
             </div>
 
             {/* Card 2: Audit ready */}
@@ -228,8 +230,8 @@ const LoginPage = () => {
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 </svg>
               </div>
-              <div className="lp-feature-card-title">Audit ready</div>
-              <div className="lp-feature-card-desc">Every sign-in is traceable by design.</div>
+              <div className="lp-feature-card-title">Proactive SLA Guardian</div>
+              <div className="lp-feature-card-desc">Autonomous AI flags at-risk tickets early before deadlines slip.</div>
             </div>
 
             {/* Card 3: Smart access */}
@@ -239,8 +241,8 @@ const LoginPage = () => {
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 </svg>
               </div>
-              <div className="lp-feature-card-title">Smart access</div>
-              <div className="lp-feature-card-desc">Context-aware controls keep teams moving.</div>
+              <div className="lp-feature-card-title">Conversational Ticket Search</div>
+              <div className="lp-feature-card-desc">Search your entire ticket history with natural-language AI queries.</div>
             </div>
           </div>
 
@@ -254,10 +256,21 @@ const LoginPage = () => {
       {/* ── Right Form Panel (Light Mint / Soft Clean Background) ── */}
       <div className="lp-form-panel">
         <div className="lp-form-container">
+          {/* Product Heading Logo */}
+          <div className="lp-product-heading-wrap">
+            <div className="lp-product-heading-badge">
+              <img
+                src={neoAiServiceDeskLogo}
+                alt="Neo AI Service Desk"
+                className="lp-product-heading-logo"
+              />
+            </div>
+          </div>
+
           {/* Header Above Form Card */}
           <div className="lp-form-header">
             <div className="lp-form-header-text">
-              <span className="lp-welcome-badge">WELCOME BACK</span>
+              <span className="lp-welcome-badge">SECURE WORKSPACE ACCESS</span>
               <div className="lp-title-lock-row">
                 <h2 className="lp-form-title">Sign in to your console</h2>
                 <div className="lp-lock-badge" title="Secure End-to-End Encryption">
@@ -268,7 +281,7 @@ const LoginPage = () => {
                 </div>
               </div>
               <p className="lp-form-subtitle">
-                Use your work identity to continue securely.
+                Enter your corporate credentials to access your AMS workspace.
               </p>
             </div>
           </div>

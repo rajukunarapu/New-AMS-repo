@@ -284,12 +284,12 @@ const ModuleLeadPage = () => {
     if (navId === "tickets") {
       const currentTicket = searchParams.get("ticket") || filteredTickets[0]?.ticketNo;
       if (currentTicket) {
-        setSearchParams({ tab: "tickets", ticket: currentTicket }, { replace: true });
+        setSearchParams({ tab: "tickets", ticket: currentTicket });
       } else {
-        setSearchParams({ tab: "tickets" }, { replace: true });
+        setSearchParams({ tab: "tickets" });
       }
     } else {
-      setSearchParams({ tab: navId }, { replace: true });
+      setSearchParams({ tab: navId });
     }
   };
 
@@ -905,7 +905,7 @@ const ModuleLeadPage = () => {
           ) : activeNav === "ai-config" ? (
             <AIConfiguration />
           ) : (
-            <Notification currentNav={currentNav} />
+            <Notification currentNav={currentNav} roleName="MODULE LEAD" />
           )}
         </main>
       </div>

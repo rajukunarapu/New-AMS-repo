@@ -202,9 +202,35 @@
   flex-direction: column;
 }
 
+/* Product Heading Logo */
+.lp-product-heading-wrap {
+  display: flex;
+  align-items: center;
+  margin-bottom: clamp(12px, 1.8vh, 20px);
+}
+
+.lp-product-heading-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  padding: 8px 18px;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+  border: 1px solid #d1fae5;
+}
+
+.lp-product-heading-logo {
+  height: clamp(38px, 4.8vh, 50px);
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+}
+
 /* Header Above Form Card */
 .lp-form-header {
-  margin-bottom: 20px;
+  margin-bottom: clamp(14px, 2vh, 20px);
 }
 
 .lp-form-header-text {

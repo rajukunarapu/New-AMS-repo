@@ -10,6 +10,7 @@ import { getCustomerTickets } from "../Services/GetCustomerTicketsAPI";
 import { getDeliveryWorkflowAPI } from "../Services/GetDeliveryWorkflowAPI";
 import { postCustomerApprovedHours } from "../Services/PostCustomerApprovedHours";
 import { postCustomerBRDApproval } from "../Services/PostBRDApprovalAction";
+import { postCustomerBRDApproval as postCustomerSubmissionApproval } from "../Services/PostSubmissionApprovalAction";
 import {
   CircularProgress,
   Alert,
@@ -37,6 +38,7 @@ const STEPS = [
   { key: "ticketAck", label: "Ticket Ack", docType: "Ticket ACK" },
   { key: "brd", label: "BRD", docType: "BRD" },
   { key: "bud", label: "BUD", docType: "BUD" },
+  { key: "submission", label: "Submission", docType: "SUBMISSION" },
 ];
 
 const parseDateTimestamp = (dateStr) => {
@@ -321,7 +323,7 @@ const getBrdFormatCategory = (contentType, fileName = "") => {
   return "generic";
 };
 
-const getBrdFileName = (rec) => {
+const getBrdFileName = (rec, defaultPrefix = "BRD_Document") => {
   let name = rec?.attachmentName;
   if (!name && rec?.attachment) {
     name = String(rec.attachment).split(/[\\/]/).pop();
@@ -330,7 +332,7 @@ const getBrdFileName = (rec) => {
     const url = rec?.attachmentURL;
     const contentType = getBrdContentType(url, "");
     const ext = getExtensionForMime(contentType);
-    name = `BRD_Document.${ext}`;
+    name = `${defaultPrefix}.${ext}`;
   }
   return name;
 };
@@ -481,6 +483,35 @@ const getBrdCustomerAction = (rec, ticket, stepsData) => {
   return val || null;
 };
 
+const getSubmissionCustomerAction = (rec) => {
+  if (!rec || typeof rec !== "object") return null;
+  const candidates = [
+    rec.submissionAction,
+    rec.SubmissionAction,
+    rec.customerSubmissionAction,
+    rec.customerActionforSubmission,
+    rec.customerActionForSubmission,
+    rec.CustomerActionforSubmission,
+    rec.CustomerActionForSubmission,
+    rec.customerActionforBRD,
+    rec.customerActionForBRD,
+    rec.CustomerActionforBRD,
+    rec.CustomerActionForBRD,
+    rec.customerAction,
+    rec.CustomerAction,
+    rec.customerActionValue,
+  ];
+  for (const v of candidates) {
+    if (v !== undefined && v !== null) {
+      const str = String(v).trim();
+      if (str !== "" && str.toLowerCase() !== "null" && str.toLowerCase() !== "undefined") {
+        return str;
+      }
+    }
+  }
+  return null;
+};
+
 const CustomerPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -495,12 +526,14 @@ const CustomerPage = () => {
   // Workflow cache per ticket: { [ticketId]: stepsArray }
   const [workflowCache, setWorkflowCache] = useState({});
   const [loadingWorkflow, setLoadingWorkflow] = useState({});
-  const [expandedStep, setExpandedStep] = useState({}); // { [ticketId]: "ticketAck" | "brd" | "bud" | null }
+  const [expandedStep, setExpandedStep] = useState({}); // { [ticketId]: "ticketAck" | "brd" | "bud" | "submission" | null }
   const [customerApprovedHours, setCustomerApprovedHours] = useState({}); // { [ticketId]: string }
   const [submittingHours, setSubmittingHours] = useState({}); // { [ticketId]: boolean }
   const [budAlert, setBudAlert] = useState({}); // { [ticketId]: { type, message } }
   const [brdAlert, setBrdAlert] = useState({}); // { [ticketId]: { type, message } }
   const [submittingBrdAction, setSubmittingBrdAction] = useState({}); // { [ticketId]: boolean }
+  const [submissionAlert, setSubmissionAlert] = useState({}); // { [ticketId]: { type, message } }
+  const [submittingSubmissionAction, setSubmittingSubmissionAction] = useState({}); // { [ticketId]: boolean }
   const [brdPreviewModal, setBrdPreviewModal] = useState({ open: false, url: "", fileName: "", ticketNo: "" });
 
   const emailParam = location.state?.email || localStorage.getItem("userEmail") || "";
@@ -630,7 +663,7 @@ const CustomerPage = () => {
     });
   }, [visibleTickets, workflowCache, loadingWorkflow, fetchTicketWorkflow]);
 
-  // Compute completed steps out of 3 (Ticket ACK, BRD, BUD)
+  // Compute completed steps out of 4 (Ticket ACK, BRD, BUD, SUBMISSION)
   const getCompletedStepsCount = (ticketId) => {
     const stepsData = workflowCache[ticketId];
     if (!Array.isArray(stepsData) || stepsData.length === 0) return 0;
@@ -638,6 +671,7 @@ const CustomerPage = () => {
     if (isDocCompleted(stepsData, "Ticket ACK")) count++;
     if (isDocCompleted(stepsData, "BRD")) count++;
     if (isDocCompleted(stepsData, "BUD")) count++;
+    if (isDocCompleted(stepsData, "SUBMISSION")) count++;
     return count;
   };
 
@@ -733,32 +767,41 @@ const CustomerPage = () => {
     }
   };
 
-  const handleBrdApprovalAction = async (ticket, actionValue) => {
+  const handleCustomerDocumentApproval = async (
+    ticket,
+    docType,
+    actionValue,
+    setSubmitting,
+    setAlert,
+    label,
+    apiFn
+  ) => {
     const ticketId = ticket.TicketId || ticket.ticketNo || ticket.id;
     const ticketNumber = ticket.ticketNo || ticket.TicketId || ticket.id;
     if (!ticketNumber) return;
 
-    setSubmittingBrdAction((prev) => ({ ...prev, [ticketId]: true }));
-    setBrdAlert((prev) => ({ ...prev, [ticketId]: null }));
+    setSubmitting((prev) => ({ ...prev, [ticketId]: true }));
+    setAlert((prev) => ({ ...prev, [ticketId]: null }));
 
     try {
-      const res = await postCustomerBRDApproval(ticketNumber, "BRD", actionValue);
+      const res = await apiFn(ticketNumber, docType, actionValue);
       if (res && res.success) {
-        setBrdAlert((prev) => ({
+        setAlert((prev) => ({
           ...prev,
           [ticketId]: {
             type: "success",
-            message: res.message || "BRD action is submitted successfully.",
+            message: res.message || `${label} action is submitted successfully.`,
           },
         }));
-        // Optimistically update workflow cache for instant UI feedback
+        const targetDt = docType.trim().toLowerCase();
         setWorkflowCache((prev) => {
           const currentSteps = prev[ticketId] || [];
           const updatedSteps = currentSteps.map((step) => {
             const dt = String(step?.documentType || "").trim().toLowerCase();
-            if (dt === "brd") {
+            if (dt === targetDt) {
               return {
                 ...step,
+                submissionAction: targetDt === "submission" ? actionValue : step.submissionAction,
                 customerActionforBRD: actionValue,
                 customerActionForBRD: actionValue,
                 customerAction: actionValue,
@@ -768,20 +811,19 @@ const CustomerPage = () => {
           });
           return { ...prev, [ticketId]: updatedSteps };
         });
-        // Refresh workflow to sync latest state from backend
         await fetchTicketWorkflow(ticketId, true);
       } else {
-        setBrdAlert((prev) => ({
+        setAlert((prev) => ({
           ...prev,
           [ticketId]: {
             type: "error",
-            message: res?.message || `Failed to ${actionValue.toLowerCase()} BRD. Please try again.`,
+            message: res?.message || `Failed to ${actionValue.toLowerCase()} ${label}. Please try again.`,
           },
         }));
       }
     } catch (err) {
-      console.error("Error submitting BRD customer action:", err);
-      setBrdAlert((prev) => ({
+      console.error(`Error submitting ${label} customer action:`, err);
+      setAlert((prev) => ({
         ...prev,
         [ticketId]: {
           type: "error",
@@ -789,9 +831,31 @@ const CustomerPage = () => {
         },
       }));
     } finally {
-      setSubmittingBrdAction((prev) => ({ ...prev, [ticketId]: false }));
+      setSubmitting((prev) => ({ ...prev, [ticketId]: false }));
     }
   };
+
+  const handleBrdApprovalAction = (ticket, actionValue) =>
+    handleCustomerDocumentApproval(
+      ticket,
+      "BRD",
+      actionValue,
+      setSubmittingBrdAction,
+      setBrdAlert,
+      "BRD",
+      postCustomerBRDApproval
+    );
+
+  const handleSubmissionApprovalAction = (ticket, actionValue) =>
+    handleCustomerDocumentApproval(
+      ticket,
+      "SUBMISSION",
+      actionValue,
+      setSubmittingSubmissionAction,
+      setSubmissionAlert,
+      "Submission",
+      postCustomerSubmissionApproval
+    );
 
   const currentNav = navItemsList.find((item) => item.id === activeNav) || {
     id: activeNav,
@@ -1078,6 +1142,7 @@ const CustomerPage = () => {
 
                       const brdRec = getLatestStepRecord(stepsData, "BRD");
                       const budRec = getLatestStepRecord(stepsData, "BUD");
+                      const submissionRec = getLatestStepRecord(stepsData, "SUBMISSION");
 
                       const rawBrdAction =
                         brdRec?.customerActionforBRD !== undefined && brdRec?.customerActionforBRD !== null
@@ -1096,6 +1161,10 @@ const CustomerPage = () => {
                           String(rawBrdAction).trim().toLowerCase() !== "undefined"
                       );
                       const isBrdActionRequired = Boolean(brdRec && !isBrdActionDone);
+
+                      const rawSubmissionAction = getSubmissionCustomerAction(submissionRec);
+                      const isSubmissionActionDone = Boolean(rawSubmissionAction);
+                      const isSubmissionActionRequired = Boolean(submissionRec && !isSubmissionActionDone);
 
                       const rawApprovedVal =
                         budRec?.customerApprovedHours !== undefined &&
@@ -1138,23 +1207,29 @@ const CustomerPage = () => {
                                     BUD action is required
                                   </span>
                                 )}
+                                {isSubmissionActionRequired && (
+                                  <span className="cp-action-required-badge cp-action-badge-submission">
+                                    <span className="cp-action-badge-dot" />
+                                    Submission action is required
+                                  </span>
+                                )}
                               </div>
                               <div className="cp-ticket-stage-line">
                                 <span className="cp-ticket-status">
                                   {ticket.TicketStatusName !== undefined && ticket.TicketStatusName !== null ? String(ticket.TicketStatusName) : (ticket.TicketStatusName || "")}
                                 </span>
                                 {" · "}
-                                current stage: <span className="cp-ticket-stage">Delivery Workflow (3 Steps)</span>
+                                current stage: <span className="cp-ticket-stage">Delivery Workflow (4 Steps)</span>
                               </div>
 
-                              {/* SLA 3-Step Progress Indicator */}
+                              {/* SLA 4-Step Progress Indicator */}
                               <div className="cp-ticket-sla-row">
                                 <span className="cp-ticket-sla-title">SLA</span>
                                 <div className="cp-ticket-sla-track">
                                   <div
                                     className="cp-ticket-sla-fill"
                                     style={{
-                                      width: `${(completedCount / 3) * 100}%`,
+                                      width: `${(completedCount / 4) * 100}%`,
                                       transition: "width 0.4s ease",
                                     }}
                                   />
@@ -1162,7 +1237,7 @@ const CustomerPage = () => {
                                 <span className="cp-ticket-sla-text">
                                   {isLoading && !workflowCache[ticketId]
                                     ? "Loading steps..."
-                                    : `Delivery ${completedCount} of 3 completed`}
+                                    : `Delivery ${completedCount} of 4 completed`}
                                 </span>
                               </div>
                             </div>
@@ -1200,6 +1275,7 @@ const CustomerPage = () => {
                                   const isBud = activeStepKey === "bud";
                                   const isTicketAck = activeStepKey === "ticketAck";
                                   const isBrd = activeStepKey === "brd";
+                                  const isSubmission = activeStepKey === "submission";
                                   const isStepCompleted = Boolean(rec);
                                   const statusChipLabel = isStepCompleted ? "Completed" : "Pending";
 
@@ -1269,6 +1345,17 @@ const CustomerPage = () => {
                                         </Alert>
                                       )}
 
+                                      {/* Alert Feedback for Submission actions */}
+                                      {isSubmission && submissionAlert[ticketId] && (
+                                        <Alert
+                                          severity={submissionAlert[ticketId].type}
+                                          onClose={() => setSubmissionAlert((prev) => ({ ...prev, [ticketId]: null }))}
+                                          sx={{ mb: 1.5, fontSize: "12.5px" }}
+                                        >
+                                          {submissionAlert[ticketId].message}
+                                        </Alert>
+                                      )}
+
                                       <div className="cp-step-detail-header">
                                         <div className="cp-step-detail-title-wrap">
                                           <span className="cp-step-pill-indicator">{stepDef?.label}</span>
@@ -1277,7 +1364,9 @@ const CustomerPage = () => {
                                               ? "Ticket Acknowledgement (Ticket ACK)"
                                               : stepDef?.label === "BRD"
                                               ? "Business Requirement Document (BRD)"
-                                              : "Business Understanding Document (BUD)"}
+                                              : stepDef?.label === "BUD"
+                                              ? "Business Understanding Document (BUD)"
+                                              : "Submission (SUBMISSION)"}
                                           </h4>
                                         </div>
                                         <span className={`cp-step-status-chip ${isStepCompleted ? "completed" : "pending"}`}>
@@ -1467,8 +1556,25 @@ const CustomerPage = () => {
                                         </p>
                                       )}
 
-                                      {/* BRD Document Preview and Customer Approval / Rejection Actions */}
-                                      {isBrd && rec && (
+                                      {/* BRD & Submission Document Preview and Customer Approval / Rejection Actions */}
+                                      {(isBrd || isSubmission) && rec && (() => {
+                                        const docPrefix = isSubmission ? "Submission_Document" : "BRD_Document";
+                                        const isDocActionDone = isSubmission ? isSubmissionActionDone : isBrdActionDone;
+                                        const submittedActionVal = isSubmission
+                                          ? rawSubmissionAction
+                                          : (rec?.customerActionforBRD || rec?.customerActionForBRD || rec?.customerAction || rawBrdAction);
+                                        const isSubmittingDocAction = isSubmission
+                                          ? submittingSubmissionAction[ticketId]
+                                          : submittingBrdAction[ticketId];
+                                        const onDocApprovalAction = (val) =>
+                                          isSubmission
+                                            ? handleSubmissionApprovalAction(ticket, val)
+                                            : handleBrdApprovalAction(ticket, val);
+                                        const submittedLabel = isSubmission
+                                          ? "Submission action is submitted:"
+                                          : "BRD action is submitted:";
+
+                                        return (
                                         <>
                                           {/* Document Card (when attachmentURL is available) or Not Found Card */}
                                           {rec.attachmentURL ? (
@@ -1477,7 +1583,7 @@ const CustomerPage = () => {
                                                 <div className="cp-brd-doc-left">
                                                   {(() => {
                                                     const url = rec.attachmentURL;
-                                                    const fileName = getBrdFileName(rec);
+                                                    const fileName = getBrdFileName(rec, docPrefix);
                                                     const contentType = getBrdContentType(url, fileName);
                                                     const category = getBrdFormatCategory(contentType, fileName);
                                                     const docUrl = getBrdImageUrl(url, fileName);
@@ -1582,7 +1688,7 @@ const CustomerPage = () => {
                                                     className="cp-brd-doc-btn-view"
                                                     onClick={() => {
                                                       const url = rec.attachmentURL;
-                                                      const fileName = getBrdFileName(rec);
+                                                      const fileName = getBrdFileName(rec, docPrefix);
                                                       setBrdPreviewModal({
                                                         open: true,
                                                         url,
@@ -1600,7 +1706,7 @@ const CustomerPage = () => {
                                                     className="cp-brd-doc-btn-download"
                                                     onClick={() => {
                                                       const url = rec.attachmentURL;
-                                                      const fileName = getBrdFileName(rec);
+                                                      const fileName = getBrdFileName(rec, docPrefix);
                                                       handleDownloadBrdDocument(url, fileName);
                                                     }}
                                                     title="Download document file"
@@ -1617,30 +1723,30 @@ const CustomerPage = () => {
                                                 <InsertDriveFileOutlined fontSize="small" />
                                               </div>
                                               <div className="cp-brd-not-found-text">
-                                                Screenshot file not found.
+                                                {isSubmission ? "Attachment file not found." : "Screenshot file not found."}
                                               </div>
                                             </div>
                                           )}
 
                                           {/* Customer Action Display if already triggered */}
-                                          {isBrdActionDone && (
+                                          {isDocActionDone && (
                                             <div className="cp-step-submitted-note cp-brd-submitted-note">
                                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                                                 <polyline points="20 6 9 17 4 12" />
                                               </svg>
-                                              <span>BRD action is submitted: <strong>{rec?.customerActionforBRD || rec?.customerActionForBRD || rec?.customerAction || rawBrdAction}</strong></span>
+                                              <span>{submittedLabel} <strong>{submittedActionVal}</strong></span>
                                             </div>
                                           )}
 
-                                          {/* BRD Action Buttons: Reject & Approve */}
+                                          {/* Action Buttons: Reject & Approve */}
                                           <div className="cp-brd-action-row">
                                             <button
                                               type="button"
                                               className="cp-brd-reject-btn"
-                                              disabled={submittingBrdAction[ticketId] || isBrdActionDone}
-                                              onClick={() => handleBrdApprovalAction(ticket, "Reject")}
+                                              disabled={isSubmittingDocAction || isDocActionDone}
+                                              onClick={() => onDocApprovalAction("Reject")}
                                             >
-                                              {submittingBrdAction[ticketId] ? (
+                                              {isSubmittingDocAction ? (
                                                 <CircularProgress size={13} color="inherit" />
                                               ) : null}
                                               <span>Reject</span>
@@ -1648,17 +1754,18 @@ const CustomerPage = () => {
                                             <button
                                               type="button"
                                               className="cp-brd-approve-btn"
-                                              disabled={submittingBrdAction[ticketId] || isBrdActionDone}
-                                              onClick={() => handleBrdApprovalAction(ticket, "Approve")}
+                                              disabled={isSubmittingDocAction || isDocActionDone}
+                                              onClick={() => onDocApprovalAction("Approve")}
                                             >
-                                              {submittingBrdAction[ticketId] ? (
+                                              {isSubmittingDocAction ? (
                                                 <CircularProgress size={13} color="inherit" />
                                               ) : null}
                                               <span>Approve</span>
                                             </button>
                                           </div>
                                         </>
-                                      )}
+                                        );
+                                      })()}
 
 
                                     </div>

@@ -8,6 +8,7 @@ import { getEmployeesAPI } from "../Services/GetEmployeesAPI";
 import { getPriorityAPI } from "../Services/GetPriority";
 import { getStatusesAPI } from "../Services/GetStatusAPI";
 import { getUserInfo } from "../Utils/GetUserInfoHelper";
+import { getConsultantTickets } from "../Utils/GetConsultantTickets";
 import TopBar from "../Layouts/TopBar";
 import { updateTicketsAPI } from "../Services/UpdateTicketsAPI";
 
@@ -80,6 +81,8 @@ const ConsultantPage = () => {
   const [selectedTicketIdx, setSelectedTicketIdx] = useState(0);
   const [aiPanelOn, setAiPanelOn] = useState(true);
   const [loadingTickets, setLoadingTickets] = useState(true);
+  const [userTicketCount, setUserTicketCount] = useState(0);
+  const [loadingUserTicketCount, setLoadingUserTicketCount] = useState(true);
 
   // Delivery Workflow state
   const [workflowTicketIdx, setWorkflowTicketIdx] = useState(0);
@@ -124,6 +127,17 @@ const ConsultantPage = () => {
         console.error("Error fetching tickets", e);
       } finally {
         setLoadingTickets(false);
+      }
+
+      setLoadingUserTicketCount(true);
+      try {
+        const result = await getConsultantTickets();
+        setUserTicketCount(result?.count ?? 0);
+      } catch (e) {
+        console.error("Error fetching consultant ticket count", e);
+        setUserTicketCount(0);
+      } finally {
+        setLoadingUserTicketCount(false);
       }
 
       try {
@@ -254,37 +268,21 @@ const ConsultantPage = () => {
     }
   }, [searchParams, filteredTickets]);
 
+  // Sync initial URL if landing without tab or ticket (using replace so it does not pollute history)
+  useEffect(() => {
+    const tabFromUrl = searchParams.get("tab");
+    const ticketInUrl = searchParams.get("ticket");
+    if (!tabFromUrl && !ticketInUrl && filteredTickets.length > 0 && filteredTickets[0]?.ticketNo) {
+      setSearchParams({ tab: "tickets", ticket: filteredTickets[0].ticketNo }, { replace: true });
+    }
+  }, [searchParams, filteredTickets]);
+
   useEffect(() => {
     localStorage.setItem("consultantActiveNav", activeNav);
-    if (activeNav === "tickets") {
-      setShowReviewBox(false);
-      const ticketInUrl = searchParams.get("ticket");
-      if (ticketInUrl && filteredTickets.length > 0) {
-        const idx = filteredTickets.findIndex(
-          (t) => String(t.ticketNo).toLowerCase() === String(ticketInUrl).toLowerCase()
-        );
-        if (idx !== -1) {
-          setSelectedTicketIdx(idx);
-          if (idx >= visibleCount) {
-            setVisibleCount(Math.ceil((idx + 1) / 20) * 20);
-          }
-          if (searchParams.get("tab") !== "tickets") {
-            setSearchParams({ tab: "tickets", ticket: ticketInUrl });
-          }
-          return;
-        }
-      }
-      if (!ticketInUrl && filteredTickets.length > 0 && filteredTickets[0]?.ticketNo) {
-        setSearchParams({ tab: "tickets", ticket: filteredTickets[0].ticketNo });
-      }
-    } else {
-      if (searchParams.get("tab") !== activeNav || searchParams.get("ticket")) {
-        setSearchParams({ tab: activeNav });
-      }
-    }
   }, [activeNav]);
 
   const handleNavClick = (navId) => {
+    if (activeNav === navId) return;
     setActiveNav(navId);
     localStorage.setItem("consultantActiveNav", navId);
     if (navId === "tickets") {
@@ -707,12 +705,12 @@ const ConsultantPage = () => {
               <div className="cons-page-header-row">
                 <h1 className="cons-dashboard-title">My Dashboard</h1>
                 <p className="cons-dashboard-subtitle">
-                  Your shift at a glance – assigned work, clocks about to warn, AI assistance used and the notifications that reached you.
+                  Review your assigned tickets, upcoming SLA deadlines, and recent updates.
                 </p>
               </div>
 
               {/* Info Hint Banner */}
-              <div className="cons-info-banner">
+              {/* <div className="cons-info-banner">
                 <div className="cons-info-banner-left">
                   <span className="cons-info-icon">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -724,12 +722,12 @@ const ConsultantPage = () => {
                   <span>Click any figure, ageing bucket, module or timeline entry to open the tickets behind it.</span>
                 </div>
                 <div className="cons-info-keybadge">⌘ K</div>
-              </div>
+              </div> */}
 
               {/* Section Header */}
               <div className="cons-section-header">
-                <div className="cons-section-eyebrow">ASSIGNED WORK</div>
-                <h2 className="cons-section-heading">My work, in motion</h2>
+                {/* <div className="cons-section-eyebrow">ASSIGNED WORK</div> */}
+                <h2 className="cons-section-heading">Workload and priorities</h2>
               </div>
 
               {/* Top 3 Stat Cards */}
@@ -754,23 +752,23 @@ const ConsultantPage = () => {
                         <circle cx="12" cy="7" r="4" />
                       </svg>
                     </div>
-                    <span className="cons-stat-label">ASSIGNED TO ME</span>
+                    <span className="cons-stat-label">ASSIGNED MODULE TICKETS</span>
                   </div>
                   <div className="cons-stat-body">
                     <span className="cons-stat-big-num">
-                      {loadingTickets ? (
+                      {loadingUserTicketCount ? (
                         <Skeleton width={40} height={24} />
                       ) : (
-                        consultantAssignedTickets.length
+                        userTicketCount
                       )}
                     </span>
                     <span className="cons-pill-badge cons-pill-emerald">
                       Active Queue <span className="cons-pill-chevron">›</span>
                     </span>
                   </div>
-                  <div className="cons-stat-footer">
+                  {/* <div className="cons-stat-footer">
                     <span>WIP limit 6 · opens my ticket details</span>
-                  </div>
+                  </div> */}
                 </div>
 
                 {/* Card 2: AI Actions Used */}
@@ -897,12 +895,12 @@ const ConsultantPage = () => {
                     </div>
                   </div>
 
-                  <div className="cons-ageing-footer">
+                  {/* <div className="cons-ageing-footer">
                     <span className="cons-ageing-wip">WIP limit 6</span>
                     <span className="cons-ageing-status">
                       <span className="cons-dot-green">●</span> within target
                     </span>
-                  </div>
+                  </div> */}
                 </div>
 
                 {/* Panel 2: Opened and closed, last 7 days */}
@@ -1118,7 +1116,7 @@ const ConsultantPage = () => {
               searchText={searchText}
               assignTypeOfTicket={assignTypeOfTicket}
               setAssignTypeOfTicket={setAssignTypeOfTicket}
-              showAssignUpdateCard={true}
+              showAssignUpdateCard={false}
             />
           ) : activeNav === "workflow" ? (
             <DeliveryWorkflow
@@ -1143,6 +1141,7 @@ const ConsultantPage = () => {
             <AIConfiguration />
           ) : (
             <Notification
+              roleName="CONSULTANT"
               currentNav={{
                 id: activeNav,
                 label:

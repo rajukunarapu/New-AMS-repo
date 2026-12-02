@@ -219,7 +219,7 @@ const LoginPage = () => {
                 </svg>
               </div>
               <div className="lp-feature-card-title">Neo AI Assistant</div>
-              <div className="lp-feature-card-desc">AI turns plain-language issues into structured ticket drafts instantly.</div>
+              <div className="lp-feature-card-desc">Describe your issue in plain words. AI creates the ticket for you.</div>
             </div>
 
             {/* Card 2: Audit ready */}
@@ -229,8 +229,8 @@ const LoginPage = () => {
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 </svg>
               </div>
-              <div className="lp-feature-card-title">Proactive SLA Guardian</div>
-              <div className="lp-feature-card-desc">Autonomous AI flags at-risk tickets early before deadlines slip.</div>
+              <div className="lp-feature-card-title">SLA Monitoring Agent</div>
+              <div className="lp-feature-card-desc">AI Agent Tracks every ticket and alerts you before an SLA is missed.</div>
             </div>
 
             {/* Card 3: Smart access */}
@@ -240,14 +240,14 @@ const LoginPage = () => {
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                 </svg>
               </div>
-              <div className="lp-feature-card-title">Conversational Ticket Search</div>
-              <div className="lp-feature-card-desc">Search your entire ticket history with natural-language AI queries.</div>
+              <div className="lp-feature-card-title">Smart Ticket Search</div>
+              <div className="lp-feature-card-desc">Ask AI Chatbot to find similar tickets by client, priority, or status.</div>
             </div>
           </div>
 
           {/* Footer Copyright */}
           <div className="lp-hero-footer">
-            © 2026 Neovatic AI AMS
+            © 2026 Neovatic Technologies. All rights reserved.
           </div>
         </div>
       </div>
@@ -258,7 +258,7 @@ const LoginPage = () => {
           {/* Product Heading */}
           <div className="lp-product-heading-wrap">
             <h2 className="lp-product-heading-title">
-              NEO <span className="lp-product-heading-accent">AI</span>{" "}
+              Neo <span className="lp-product-heading-accent">AI</span>{" "}
               <span className="lp-product-heading-sub">Service Desk</span>
             </h2>
           </div>
@@ -266,9 +266,9 @@ const LoginPage = () => {
           {/* Header Above Form Card */}
           <div className="lp-form-header">
             <div className="lp-form-header-text">
-              <span className="lp-welcome-badge">SECURE WORKSPACE ACCESS</span>
+              <span className="lp-welcome-badge">Secure Workspace Access</span>
               <div className="lp-title-lock-row">
-                <h2 className="lp-form-title">Sign in to your console</h2>
+                <h2 className="lp-form-title">Sign in to your workspace</h2>
                 <div className="lp-lock-badge" title="Secure End-to-End Encryption">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                     <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
@@ -277,7 +277,7 @@ const LoginPage = () => {
                 </div>
               </div>
               <p className="lp-form-subtitle">
-                Enter your corporate credentials to access your AMS workspace.
+                Enter your credentials to access your AMS workspace.
               </p>
             </div>
           </div>
@@ -304,7 +304,7 @@ const LoginPage = () => {
             {/* Email Field */}
             <div className="lp-input-group">
               <label className="lp-input-label" htmlFor="lp-email-input">
-                Work email
+                Work Email
               </label>
               <input
                 id="lp-email-input"

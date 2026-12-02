@@ -362,8 +362,8 @@ const TicketDetailsPage = ({
             onClick={() => setVisibleCount((prev) => prev + 20)}
             style={{ padding: "5px 14px", fontSize: "11.5px" }}
           >
-            <span>Show more</span>
-            <span>({filteredTickets.length - visibleCount} remaining)</span>
+            <span>Show More</span>
+            <span>({filteredTickets.length - visibleCount} Remaining)</span>
           </button>
         )}
       </div>
@@ -423,7 +423,7 @@ const TicketDetailsPage = ({
                         <circle cx="12" cy="7" r="4" />
                       </svg>
                     </div>
-                    <span className="mlp-tc-label">MY TICKET</span>
+                    <span className="mlp-tc-label">My Ticket</span>
                   </div>
                   <span className={`mlp-tc-pill-badge ${getPriorityClass(ticket.priority)}`}>
                     {pCode || "P4"}

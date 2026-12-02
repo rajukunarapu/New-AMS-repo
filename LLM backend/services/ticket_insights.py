@@ -52,7 +52,6 @@ _ASSIGNMENT_RANK = re.compile(
 )
 _RANK_NEXT = re.compile(r"^(?:who is|show(?: me)?|what about) (?:the )?(second|third|fourth|fifth)(?: most| highest)?[?.!]*$", re.I)
 _RESULT_REFERENCE = re.compile(r"\b(?:these|those|these results|those results|among them|among the results)\b", re.I)
-_rank_contexts = OrderedDict()
 
 
 _RESOLUTION_QUERY = re.compile(
@@ -75,9 +74,6 @@ class SearchContext:
     status: str | None = None
     structured: bool = False
     ambiguous: bool = False
-
-
-_sessions: OrderedDict[tuple[str, str], SearchContext] = OrderedDict()
 
 
 def ticket_insight_intent(message: str, *, active_draft: bool = False) -> str | None:
@@ -156,19 +152,23 @@ def _year(row):
 
 
 def _remember(key, topic, rows, client=None, status=None, *, structured=False, ambiguous=False):
+    from services.conversation_store import ConversationStore, ReadResult
+
     references = tuple(dict.fromkeys(ref for row in rows if (ref := _key(row))))
-    _sessions[key] = SearchContext(topic, references, time.monotonic() + 1800, client, status, structured, ambiguous)
-    _sessions.move_to_end(key)
-    while len(_sessions) > 1000:
-        _sessions.popitem(last=False)
+    ConversationStore().save(*key, ReadResult(
+        ticket_ids=list(references), topic=topic or "", client=client, status=status,
+        structured=structured, ambiguous=ambiguous,
+    ))
 
 
 def _context(key):
-    state = _sessions.get(key)
-    if state and state.expires > time.monotonic():
-        return state
-    _sessions.pop(key, None)
-    return None
+    from services.conversation_store import ConversationStore
+
+    saved = ConversationStore().load(*key)
+    if saved is None:
+        return None
+    return SearchContext(saved.topic, tuple(saved.ticket_ids), time.monotonic() + 1800,
+                         saved.client, saved.status, saved.structured, saved.ambiguous)
 
 
 def remember_query_results(email, session_id, rows):
@@ -389,12 +389,15 @@ def _clusters(rows, draft):
 
 
 async def _assignment_ranking(ams, text, tickets, state, key, draft, followup=False):
+    from services.conversation_store import ConversationStore
+
     scoped = False
     if followup:
-        saved = _rank_contexts.get(key)
-        if not saved or saved[2] <= time.monotonic():
+        saved = ConversationStore().load(*key)
+        ranking = saved.filters.get("ranking") if saved else None
+        if not ranking:
             return _reply("Ask for consultant assignment counts first so I know which ranking you mean.", draft)
-        ids, open_only, _ = saved
+        ids, open_only = ranking["ids"], ranking["open_only"]
     else:
         scoped = bool(_RESULT_REFERENCE.search(text))
         if scoped and not state:
@@ -405,6 +408,17 @@ async def _assignment_ranking(ams, text, tickets, state, key, draft, followup=Fa
     selected = [visible[ref] for ref in ids if ref in visible]
     if open_only:
         selected = [row for row in selected if _status(row) in _OPEN_STATUSES]
+    if scoped:
+        from services.classification_config import extract_requested_priorities
+        from query_engine import requested_ticket_status
+
+        priorities = list(extract_requested_priorities(text, query_filter=True))
+        status = requested_ticket_status(text)
+        frame, _ = execute_query_plan([normalize_ticket_record(row) for row in selected], {
+            "detected_priorities": priorities,
+            "detected_status_semantic": status if status != "allocated" else None,
+        })
+        selected = frame.to_dict(orient="records")
     details = await _details(ams)
     groups = {}
     records = []
@@ -419,12 +433,11 @@ async def _assignment_ranking(ams, text, tickets, state, key, draft, followup=Fa
         person = name.casefold()
         groups.setdefault(person, {"name": name, "ids": []})["ids"].append(_key(row))
     ordered = sorted(groups.values(), key=lambda entry: (-len(entry["ids"]), entry["name"].casefold()))
-    _rank_contexts[key] = (ids, open_only, time.monotonic() + 1800)
-    _rank_contexts.move_to_end(key)
-    while len(_rank_contexts) > 1000:
-        _rank_contexts.popitem(last=False)
-    if len(_rank_contexts) > 1000:
-        _rank_contexts.pop(next(iter(_rank_contexts)))
+    remember_query_results(key[0], key[1], selected)
+    saved = ConversationStore().load(*key)
+    saved.kind = "assignments"
+    saved.filters["ranking"] = {"ids": saved.ticket_ids, "open_only": open_only}
+    ConversationStore().save(*key, saved)
     scope = "open tickets" if open_only else "tickets"
     lines = [f"Consultant assignment counts across {len(selected)} accessible {scope}."]
     lines.append(f"{len(unknown)} tickets have missing, unnamed, or conflicting assignees.")
@@ -443,7 +456,7 @@ async def _assignment_ranking(ams, text, tickets, state, key, draft, followup=Fa
         lines.append(f"- **{_markdown(entry['name'])}**: {len(entry['ids'])} assigned tickets ({refs})")
     if not ordered:
         lines.append("No named consultant assignment could be established for these tickets.")
-    return _reply("\n\n".join(lines), draft, records if scoped else None)
+    return _reply("\n\n".join(lines), draft, records)
 
 
 async def handle_ticket_insight(ams: AMSApi, text, *, intent, username, session_id, draft):

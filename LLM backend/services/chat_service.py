@@ -19,6 +19,7 @@ from services.ticket_insights import (
 )
 from services.similar_ticket_sync import similarity_sync_worker
 from services.read_only_planner import execute_analysis, is_issue_frequency_question, issue_frequency_plan, planner_mode
+from services.conversation_store import ConversationStore
 from services.ticket_creator_service import (
     TicketSessionManager,
     is_ticket_creation_prompt,
@@ -45,7 +46,7 @@ async def _run_read_analysis(plan, ams, tickets, role, mode, email, session_id):
     try:
         response = await asyncio.wait_for(
             execute_analysis(
-                plan, ams, tickets or [], role, email=email,
+                plan, ams, tickets or [], role, email=email, session_id=session_id,
                 on_result_scope=save_scope if mode == "on" else None,
             ), timeout=120,
         )
@@ -70,6 +71,8 @@ async def _run_read_analysis(plan, ams, tickets, role, mode, email, session_id):
             )
         return None
     if mode == "on":
+        logger.info("Read analysis completed (kind=%s steps=%d examined=%d).",
+                    plan["steps"][-1].get("operation"), len(plan["steps"]), response.count)
         return response
     logger.info("Shadow read-only analysis completed (%d steps).", len(plan["steps"]))
     return None
@@ -145,6 +148,40 @@ class ChatService:
         ams = AMSApi(email=request.username)
         ams.token = token
         mode = planner_mode()
+        decision = None
+        if mode == "on" and not active_draft and not incoming_screenshot and not request.draft_action:
+            from services.chat_orchestrator import run_chat_orchestrator
+
+            prior = ConversationStore().load(request.username, request.session_id)
+            verified = None
+            context = None
+            if prior:
+                verified = await load_verified_ticket_scope(
+                    ams, request.username, require_customer_opt_in=False,
+                )
+                email, role, visible = verified
+                if role != "restricted":
+                    allowed = {str(row.get("ticketNo") or row.get("ticketId") or "").upper() for row in visible}
+                    context = prior.model_dump(mode="json")
+                    context["ticket_ids"] = [key for key in prior.ticket_ids if key in allowed]
+                    context["named_sets"] = {
+                        name: [key for key in ids if key in allowed] for name, ids in prior.named_sets.items()
+                    }
+            decision = await run_chat_orchestrator(
+                request.message, history=request.history, user_email=request.username,
+                conversation_result=context,
+            )
+            if isinstance(decision, dict) and decision.get("action") == "QUERY_TICKETS" and decision.get("analysis_plan"):
+                email, role, visible = verified or await load_verified_ticket_scope(
+                    ams, request.username, require_customer_opt_in=False,
+                )
+                if role == "restricted":
+                    raise HTTPException(status_code=403, detail="AMS customer organization could not be verified.")
+                analysis = await _run_read_analysis(
+                    decision["analysis_plan"], ams, visible, role, mode, email, request.session_id,
+                )
+                if analysis is not None:
+                    return analysis
  
         issue_frequency = not active_draft and not request.draft_action and not incoming_screenshot and is_issue_frequency_question(request.message)
         insight = None if issue_frequency else ticket_insight_intent(request.message, active_draft=bool(active_draft))
@@ -159,6 +196,7 @@ class ChatService:
                 # Standalone insights keep their existing route. A compound staff question
                 # can combine the insight with other read operations.
                 if (mode in {"shadow", "on"} and not active_draft and not request.draft_action
+                        and decision is None
                         and not is_customer_email(request.username)
                         and (insight == "compare_groups" or re.search(
                             r"\b(?:and|then)\b.*\b(?:count|workflow|resolution|compare|show|workload)\b",
@@ -174,6 +212,11 @@ class ChatService:
                             response="I couldn't build a valid period comparison. Please retry.",
                             action_type="query",
                         )
+                if mode == "on" and insight == "compare_groups" and re.search(r"\b(?:month|week|year)\b", request.message, re.I):
+                    return ChatResponse(
+                        success=False, response="I couldn't build a valid period comparison. Please retry.",
+                        action_type="query",
+                    )
                 return await handle_ticket_insight(
                     ams, request.message, intent=insight, username=request.username,
                     session_id=request.session_id, draft=active_draft,
@@ -476,7 +519,7 @@ class ChatService:
             from services.chat_orchestrator import run_chat_orchestrator
             from query_engine import execute_planned_ticket_query
  
-            decision = await run_chat_orchestrator(
+            decision = decision if isinstance(decision, dict) else await run_chat_orchestrator(
                 user_message=request.message,
                 history=request.history,
                 incoming_screenshot=incoming_screenshot,

@@ -4,6 +4,19 @@ main.py - FastAPI Application Entry Point for AMS Ticket Intelligence Assistant 
 
 import os
 import sys
+import hashlib
+from pathlib import Path
+
+_source_root = Path(__file__).resolve().parent
+_revision = hashlib.sha256()
+for _relative in (
+    "main.py", "services/chat_service.py", "services/chat_orchestrator.py",
+    "services/read_only_planner.py", "services/conversation_store.py",
+):
+    _source = _source_root / _relative
+    if _source.exists():
+        _revision.update(_source.read_bytes())
+BUILD_ID = _revision.hexdigest()[:12]
 
 # Load environment variables from web.config before anything else initializes
 try:
@@ -82,6 +95,7 @@ def health_check():
         "status": "healthy",
         "service": "AMS AI Ticket Intelligence API",
         "version": "2.0.0",
+        "build_id": BUILD_ID,
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 

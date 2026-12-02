@@ -68,53 +68,36 @@ MASTER_CLIENTS = [
 
 
 class TicketSessionManager:
-    """Thread-safe in-memory session store for active ticket creation drafts with 30-minute auto-expiry."""
-    _sessions: Dict[str, Dict[str, Any]] = {}
-    _timestamps: Dict[str, float] = {}
+    """Account-scoped draft storage shared by backend workers with 30-minute expiry."""
     _lock = threading.Lock()
-    SESSION_TIMEOUT_SECONDS = 1800  # 30 minutes
 
     @classmethod
     def get_session_key(cls, username: Optional[str], session_id: Optional[str] = None) -> str:
-        if session_id and session_id.strip():
-            return f"session:{session_id.strip()}"
         user_clean = (username or "anonymous").strip().lower()
+        if session_id and session_id.strip():
+            return f"user:{user_clean}:session:{session_id.strip()}"
         return f"user:{user_clean}"
 
     @classmethod
-    def _cleanup_expired(cls):
-        """Remove sessions older than SESSION_TIMEOUT_SECONDS (called within lock)."""
-        import time
-        now = time.time()
-        expired_keys = [k for k, ts in cls._timestamps.items() if (now - ts) > cls.SESSION_TIMEOUT_SECONDS]
-        for k in expired_keys:
-            cls._sessions.pop(k, None)
-            cls._timestamps.pop(k, None)
-            print(f"[TicketSessionManager] Expired inactive session: {k}")
-
-    @classmethod
     def get_draft(cls, key: str) -> Optional[Dict[str, Any]]:
+        from services.conversation_store import ConversationStore
+
         with cls._lock:
-            cls._cleanup_expired()
-            import time
-            if key in cls._sessions:
-                cls._timestamps[key] = time.time()  # Refresh on access
-            return cls._sessions.get(key)
+            return ConversationStore().load_draft(key)
 
     @classmethod
     def set_draft(cls, key: str, draft: Dict[str, Any]):
+        from services.conversation_store import ConversationStore
+
         with cls._lock:
-            cls._cleanup_expired()
-            import time
-            cls._sessions[key] = draft
-            cls._timestamps[key] = time.time()
+            ConversationStore().save_draft(key, draft)
 
     @classmethod
     def clear_draft(cls, key: str):
+        from services.conversation_store import ConversationStore
+
         with cls._lock:
-            if key in cls._sessions:
-                del cls._sessions[key]
-            cls._timestamps.pop(key, None)
+            ConversationStore().clear_draft(key)
 
 
 def is_capability_or_info_question(prompt: str) -> bool:

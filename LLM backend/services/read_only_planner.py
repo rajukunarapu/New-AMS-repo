@@ -9,7 +9,7 @@ import sqlite3
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from ams_api import AMSUnauthorized
 from models.schemas import ChatResponse
@@ -20,6 +20,8 @@ from query_engine import (
 from services.similar_ticket_service import _description, _rank_available, _redact_for_embedding
 from services.sla_reminder_store import SLATracker
 from services.ticket_insights import _evidence, _key, _workflow
+from services.similar_ticket_service import _project_ticket
+from services.conversation_store import ConversationStore, ReadResult
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Dimension = Literal["clientName", "ticketStatus", "priority", "assigntogroup", "typeofticket"]
@@ -56,12 +58,28 @@ def issue_frequency_plan(message, query_plan):
     return {"steps": [step]}
 
 PLANNER_INSTRUCTION = """
-For QUERY_TICKETS only, optionally add analysis_plan: {"steps":[...]} for requests
-needing analysis across sources, multi-part analysis, or grouping reported symptoms.
-Leave it absent for ordinary lists, counts, single-ticket fields and simple breakdowns.
+For every QUERY_TICKETS decision, include analysis_plan: {"requirements":[...],"steps":[...]}.
+This is required even for a single operation. Use list for ticket lists and records for field inspection.
 Do not change the legacy query_plan. Use at most six steps with these fields:
-- operation: count, breakdown, compare, symptoms, similar, workflow, records, sla, or unavailable.
+- operation: list, count, breakdown, compare, symptoms, similar, workflow, records, sla, assignments, or unavailable.
+- limit: optional positive integer for list, only when the user requests a result limit.
+- assignments ranks consultants using confirmed current assignments, with ticket
+  references and missing-assignment coverage. Use it for workload and assignment questions.
+- scope: available or previous. Resolve references to prior tickets, consultants or
+  issue groups from conversation_result. Use previous to refine that result, including
+  priority or status filters. Standalone questions use available.
+- result_name: a short descriptive name for a ticket set, such as November SAP MM tickets.
+- previous_set: when scope is previous, optional exact name from conversation_result.named_sets.
+- requirement: briefly state the part of the user's request this step answers.
+  Represent EVERY requested part with a step, using unavailable for unsupported facts.
+- At the plan level include requirements, an array of the user's requested answers.
+  Each step must include answers, the 1-based requirement numbers it addresses.
+  Every requirement must be addressed. Do not silently omit a requested answer.
 - source: optional 1-based index of an earlier step whose matched tickets to use.
+- topic_from: for similar, optionally use descriptions from an earlier step as
+  the search topic while searching a different available population. For example
+  list recent module tickets, then similar with topic_from 1 and status Closed,
+  then workflow source 2. This can find older solutions for recently reported issues.
 - client, status, priority, group, reporter, assignee, ticket_type, ticket, topic:
   optional string filters. Use exact
   ticket references; if ticket is supplied, omit other filters. For similar, topic
@@ -92,18 +110,41 @@ matched tickets and should follow a narrow filter or a similar search. Never cla
 that workflow implies a cause or solution unless it is recorded. Use unavailable
 for unsupported parts of compound questions. Do not supply answers or ticket facts
 inside the plan. Do not include analysis_plan for writes or for messages with attachments.
+Omit unused optional fields. Use 1-based integer references. Requirements belong
+at analysis_plan.requirements; answers belongs on each step.
+Example structure for a two-part request:
+{"action":"QUERY_TICKETS","analysis_plan":{
+ "requirements":["Count a population","Inspect its recorded evidence"],
+ "steps":[
+  {"operation":"count","scope":"available","status":"Closed","answers":[1]},
+  {"operation":"workflow","source":1,"answers":[2]}
+ ]}}
+For a grouping comparison use two breakdown steps with dimension and dates,
+then {"operation":"compare","left":1,"right":2,"answers":[3]}.
+For an assignment ranking use operation assignments with optional filters.
+IMPORTANT: scope previous refers ONLY to earlier conversation turns. If
+conversation_result is absent, every step uses scope available. To consume an
+earlier step in the CURRENT plan, use source with its 1-based index. For example
+similar followed by workflow requires workflow source 1, not scope previous.
 """
 
 
 class Step(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    operation: Literal["count", "breakdown", "compare", "symptoms", "similar", "workflow", "records", "sla", "unavailable"]
+    operation: Literal["list", "count", "breakdown", "compare", "symptoms", "similar", "workflow", "records", "sla", "unavailable", "assignments"]
+    limit: int | None = Field(default=None, ge=1, le=1000, strict=True)
+    scope: Literal["available", "previous"] = "available"
+    previous_set: Text | None = None
+    result_name: Text | None = None
+    requirement: Text | None = None
+    answers: list[int] = Field(default_factory=list)
     source: int | None = Field(default=None, ge=1, strict=True)
+    topic_from: int | None = Field(default=None, ge=1, strict=True)
     client: Text | None = None
     status: Text | None = None
     priority: Text | None = None
-    group: Text | None = None
+    group: Text | None = Field(default=None, validation_alias=AliasChoices("group", "group_or_module"))
     ticket_type: Literal["Incident", "Change Request", "Service request", "S PO"] | None = None
     reporter: Text | None = None
     assignee: Text | None = None
@@ -120,6 +161,12 @@ class Step(BaseModel):
 
     @model_validator(mode="after")
     def validate_arguments(self):
+        if self.limit and self.operation != "list":
+            raise ValueError("Result limits apply to ticket lists")
+        if self.source and (self.scope == "previous" or self.previous_set):
+            raise ValueError("Use the source step for intermediate results, or previous scope for earlier conversation results")
+        if self.previous_set and self.scope != "previous":
+            raise ValueError("A named prior result requires previous scope")
         filters = (self.client, self.status, self.priority, self.group, self.topic, self.start, self.end,
                    self.ticket_type, self.reporter, self.assignee)
         if self.ticket and any(filters):
@@ -137,7 +184,9 @@ class Step(BaseModel):
             raise ValueError("Record lookups require a field")
         if (self.operation == "unavailable") != bool(self.subject):
             raise ValueError("Unavailable facts require a subject")
-        if self.operation == "similar" and not self.topic:
+        if self.topic_from and self.operation != "similar":
+            raise ValueError("Only similarity search accepts topic evidence")
+        if self.operation == "similar" and not (self.topic or self.topic_from):
             raise ValueError("Historical search requires a topic")
         return self
 
@@ -146,15 +195,29 @@ class AnalysisPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     steps: list[Step] = Field(min_length=1, max_length=6)
+    requirements: list[Text] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode="after")
     def validate_references(self):
+        if self.requirements:
+            covered = {number for step in self.steps for number in step.answers}
+            if covered != set(range(1, len(self.requirements) + 1)):
+                raise ValueError("Every requested answer must have an execution step")
+        elif any(step.answers for step in self.steps):
+            raise ValueError("Answer references require a requirement list")
         for index, step in enumerate(self.steps):
-            for reference in (step.source, step.left, step.right):
+            if index > 0 and step.scope == "previous":
+                # Prior conversation sets must already exist. A label produced in
+                # this plan is an intermediate source, never a prior result.
+                if step.previous_set and any(earlier.result_name == step.previous_set for earlier in self.steps[:index]):
+                    raise ValueError("Reference this plan's named set by source step")
+            for reference in (step.source, step.left, step.right, step.topic_from):
                 if reference is not None and reference > index:
                     raise ValueError("References must point to an earlier step")
             if step.source and self.steps[step.source - 1].operation in {"compare", "unavailable"}:
                 raise ValueError("Source step must return tickets")
+            if step.topic_from and self.steps[step.topic_from - 1].operation in {"compare", "unavailable"}:
+                raise ValueError("Topic evidence must come from ticket records")
             if step.left:
                 left, right = self.steps[step.left - 1], self.steps[step.right - 1]
                 if (left.operation not in {"count", "breakdown"} or left.operation != right.operation
@@ -177,7 +240,7 @@ def _scope(step):
     parts = [
         f"{label} {_plain(value)}"
         for label, value in (
-            ("from step", step.source), ("client", step.client), ("status", step.status),
+            ("client", step.client), ("status", step.status),
             ("priority", step.priority), ("group", step.group), ("ticket", step.ticket), ("topic", step.topic),
             ("type", step.ticket_type), ("reporter", step.reporter), ("assignee", step.assignee),
         )
@@ -284,7 +347,7 @@ async def _symptoms(rows, on_group_scope=None):
     return "\n".join(lines)
 
 
-async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, on_result_scope=None):
+async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_id=None, on_result_scope=None):
     plan = AnalysisPlan.model_validate(raw_plan)
     original = {}
     for row in tickets:
@@ -295,8 +358,20 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, on_resul
     breakdowns = {}
     sections = []
     examined = set()
+    named_sets = {}
+    returned_records = []
+    previous = ConversationStore().load(email, session_id) if email else None
 
     for index, step in enumerate(plan.steps, 1):
+        title = step.requirement or ", ".join(plan.requirements[number - 1] for number in step.answers)
+        title = title or {
+            "count": "Ticket count", "breakdown": "Ticket breakdown",
+            "list": "Matching tickets",
+            "compare": "Comparison", "symptoms": "Most common reported issues",
+            "similar": "Related historical tickets", "workflow": "Recorded workflow evidence",
+            "records": "Ticket details", "sla": "Recorded SLA information",
+            "assignments": "Consultant assignments", "unavailable": step.subject,
+        }[step.operation]
         if step.operation == "unavailable":
             sections.append(f"**{index}. {_plain(step.subject)}**\n\nNo connected source can establish this fact.")
             continue
@@ -305,7 +380,7 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, on_resul
                 sections.append(f"**{index}. Comparison**\n\nA required count is unavailable.")
                 selections[index] = None
                 continue
-            header = f"**{index}. Comparison (step {step.right} minus step {step.left})**"
+            header = f"**{_plain(title)}**"
             if step.left in breakdowns:
                 before, after = breakdowns[step.left], breakdowns[step.right]
                 differences = [
@@ -325,6 +400,16 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, on_resul
             continue
 
         source = selections[step.source] if step.source else original
+        if not step.source and step.scope == "previous":
+            if previous is None or previous.ambiguous and not step.previous_set:
+                return ChatResponse(
+                    success=True, response="Which previous ticket set should I use? Please identify it or run a ticket search.",
+                    action_type="query",
+                )
+            ids = previous.named_sets.get(step.previous_set) if step.previous_set else previous.ticket_ids
+            if ids is None:
+                return ChatResponse(success=True, response="That named ticket set is unavailable. Please identify the set to use.", action_type="query")
+            source = {key: original[key] for key in ids if key in original}
         if source is None:
             sections.append(f"**{index}. {step.operation.title()} ({_scope(step)})**\n\nThe required source step is unavailable.")
             selections[index] = None
@@ -356,7 +441,14 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, on_resul
         rows = [source[key] for record in frame.to_dict(orient="records") if (key := _key(record)) in source]
         selections[index] = {_key(row): row for row in rows}
         examined.update(selections[index])
-        if step.operation == "count":
+        if step.operation == "list":
+            displayed = rows[:step.limit or 1000]
+            returned_records.extend(normalized[_key(row)] for row in displayed)
+            selections[index] = {_key(row): row for row in displayed}
+            result = f"**{len(rows)} matching tickets.**"
+            if len(displayed) < len(rows):
+                result += f" Showing {len(displayed)} tickets."
+        elif step.operation == "count":
             result = f"**{len(rows)} matching tickets.**"
         elif step.operation == "breakdown":
             counts = stats.get("group_stats") or []
@@ -372,7 +464,7 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, on_resul
                 selections[index] = {_key(row): row for row in group_rows}
 
             result = await _symptoms(rows, save_group_scope)
-        elif step.operation == "records":
+        elif step.operation == "records" and step.field != "assignee":
             records = []
             for row in rows[:DETAIL_LIMIT]:
                 key = _key(row)
@@ -382,6 +474,40 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, on_resul
             if len(rows) > DETAIL_LIMIT:
                 result += f"\nShowing {DETAIL_LIMIT} of {len(rows)} matching tickets."
             result = f"**{_plain(step.field)}**\n\n{result}"
+        elif step.operation == "assignments" or step.operation == "records" and step.field == "assignee":
+            if role == "customer":
+                result = "Consultant assignment details are restricted for this account."
+            else:
+                try:
+                    details = await ams.get_ticket_details(timeout=8)
+                except AMSUnauthorized:
+                    raise
+                except Exception:
+                    details = None
+                groups = {}
+                missing = []
+                for row in rows:
+                    record = _project_ticket(row, details)
+                    name = record["assignee"]
+                    if name:
+                        group = groups.setdefault(name.casefold(), {"name": name, "ids": []})
+                        group["ids"].append(_key(row))
+                    else:
+                        missing.append(_key(row))
+                ordered = sorted(groups.values(), key=lambda group: (-len(group["ids"]), group["name"].casefold()))
+                returned_records.extend(_project_ticket(row, details) for row in rows)
+                lines = [f"Checked **{len(rows)} tickets** for confirmed consultant assignments."]
+                if ordered:
+                    highest = len(ordered[0]["ids"])
+                    leaders = ", ".join(_plain(group["name"]) for group in ordered if len(group["ids"]) == highest)
+                    lines.append(f"**{leaders}** has the most confirmed assignments, with **{highest} tickets**.")
+                for group in ordered:
+                    lines.append(f"- **{_plain(group['name'])}** — {len(group['ids'])} tickets ({', '.join(_plain(key) for key in group['ids'])}).")
+                if missing:
+                    lines.append(f"**{len(missing)} have no confirmed assignee** — {', '.join(_plain(key) for key in missing)}.")
+                if details is None:
+                    lines.append("Assignment detail lookup was unavailable. Only direct recorded assignments were checked.")
+                result = "\n".join(lines)
         elif step.operation == "sla":
             readers = {entry.strip().casefold() for entry in os.getenv("AMS_CHAT_SLA_READERS", "").split(",") if entry.strip()}
             if role not in {"staff", "lead"} or email not in readers:
@@ -411,7 +537,18 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, on_resul
                 result = "Historical search is unavailable for this account."
             else:
                 try:
-                    matches = await _rank_available(step.topic, rows, DETAIL_LIMIT)
+                    topic = step.topic
+                    if step.topic_from:
+                        evidence_rows = selections[step.topic_from]
+                        if not evidence_rows:
+                            raise ValueError("No source descriptions available for historical search")
+                        topic = "\n".join(
+                            description[:600] for row in list(evidence_rows.values())[:DETAIL_LIMIT]
+                            if (description := _description(row))
+                        )
+                    if not topic:
+                        raise ValueError("No source descriptions available for historical search")
+                    matches = await _rank_available(topic, rows, DETAIL_LIMIT)
                     eligible = {_key(row): row for row in rows}
                     selections[index] = {key: eligible[key] for row in matches if (key := _key(row)) in eligible}
                     references = ", ".join(_plain(key) for key in selections[index])
@@ -459,13 +596,28 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, on_resul
                     result += f"\nWorkflow evidence shown for {DETAIL_LIMIT} of {len(rows)} matching tickets."
         if undated:
             result += f"\nExcluded {undated} undated tickets from the input scope."
-        if step.operation == "symptoms":
-            sections.append(f"**Most common reported issues**\n\n{result}")
-        else:
-            sections.append(f"**{index}. {step.operation.title()} ({_scope(step)})**\n\n{result}")
+        if selections[index] is not None:
+            result_name = step.result_name or f"{title} ({_scope(step)})"
+            named_sets[result_name] = list(selections[index])
+        scope_note = _scope(step)
+        if step.scope == "previous":
+            scope_note = f"{_plain(step.previous_set) if step.previous_set else 'Previous results'}, {scope_note}"
+        sections.append(f"**{_plain(title)}**\n\nScope — {scope_note}.\n\n{result}")
 
     if on_result_scope:
         scopes = {frozenset(rows): rows for rows in selections.values() if rows is not None}
         scope = next(iter(scopes.values())) if len(scopes) == 1 else None
         on_result_scope(list(scope.values()) if scope is not None else None)
-    return ChatResponse(success=True, response="\n\n".join(sections), count=len(examined), action_type="query")
+        if email:
+            ConversationStore().save(email, session_id, ReadResult(
+                kind=plan.steps[-1].operation,
+                ticket_ids=list(scope) if scope is not None else [],
+                examined_count=len(examined),
+                named_sets=named_sets, ambiguous=scope is None,
+                filters={"plan": plan.model_dump(mode="json")}, missing=[
+                    step.subject for step in plan.steps if step.operation == "unavailable"
+                ],
+            ))
+    unique_records = {_key(row): row for row in returned_records}
+    return ChatResponse(success=True, response="\n\n".join(sections), count=len(examined),
+                        data=list(unique_records.values()) or None, action_type="query")

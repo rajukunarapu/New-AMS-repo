@@ -36,7 +36,7 @@ export async function sendAIChatQuery({ username, message, bearerToken, sessionI
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      timeout: 60000, // 60 second timeout for LLM generation
+      timeout: 165000, // Allows the backend's 150-second request deadline to report its outcome.
     });
 
     return {
@@ -44,6 +44,9 @@ export async function sendAIChatQuery({ username, message, bearerToken, sessionI
       response: response.data?.response || "No response text received.",
       data: response.data?.data || null,
       count: response.data?.count || 0,
+      requestId: response.data?.request_id || null,
+      examinedCount: response.data?.examined_count ?? null,
+      returnedCount: response.data?.returned_count ?? 0,
       error: response.data?.error || null,
       ticketDraft: response.data?.ticket_draft || null,
       actionType: response.data?.action_type || "query",

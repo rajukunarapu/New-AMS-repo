@@ -180,7 +180,8 @@ async def run_chat_orchestrator(
     incoming_screenshot: Optional[str] = None,
     known_clients: Optional[List[str]] = None,
     customer_client: Optional[str] = None,
-    user_email: Optional[str] = None
+    user_email: Optional[str] = None,
+    conversation_result: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Executes single-pass semantic understanding on the user's message using the primary LLM.
@@ -223,6 +224,8 @@ async def run_chat_orchestrator(
         "has_screenshot": has_screenshot,
         "recent_conversation": _sanitize_history_context(history)
     }
+    if conversation_result is not None:
+        user_payload_dict["conversation_result"] = conversation_result
  
     if customer_client:
         user_payload_dict["customer_account_organization"] = customer_client
@@ -276,6 +279,8 @@ STRICT CUSTOMER ISOLATION POLICY:
 
         action = decision.get("action")
         if action == "QUERY_TICKETS":
+            if use_analysis and not isinstance(decision.get("analysis_plan"), dict):
+                return None
             query_plan = decision.get("query_plan")
             if query_plan is not None:
                 if not isinstance(query_plan, dict):
@@ -292,9 +297,18 @@ STRICT CUSTOMER ISOLATION POLICY:
                 from services.read_only_planner import AnalysisPlan
 
                 try:
-                    AnalysisPlan.model_validate(decision["analysis_plan"])
-                except ValidationError:
+                    plan = AnalysisPlan.model_validate(decision["analysis_plan"])
+                except ValidationError as error:
+                    print("[ChatPlanner] Rejected plan fields:", [
+                        (item["loc"], item["type"]) for item in error.errors()
+                    ])
                     return None
+                if conversation_result is None and any(step.scope == "previous" for step in plan.steps):
+                    return None
+                if conversation_result is not None and references_previous_results(clean_msg):
+                    roots = [step for step in plan.steps if not step.source and step.operation not in {"compare", "unavailable"}]
+                    if any(step.scope != "previous" for step in roots):
+                        return None
         elif action == "CREATE_TICKET":
             if decision.get("ticket_fields") is not None and not isinstance(decision["ticket_fields"], dict):
                 return None
@@ -323,7 +337,7 @@ STRICT CUSTOMER ISOLATION POLICY:
             system_instruction=system_instruction,
             json_response=True,
             temperature=0.7,
-            max_tokens=1350 if use_analysis else 400,
+            max_tokens=2600 if use_analysis else 400,
             validate_response=lambda reply: parse_decision(reply) is not None,
         )
         decision = parse_decision(raw_res)

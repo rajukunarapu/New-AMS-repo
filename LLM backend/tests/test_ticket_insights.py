@@ -157,7 +157,8 @@ def test_offline_p1_list_does_not_route_to_ticket_creation():
     asyncio.run(run())
 
 
-def test_joule_transcript_routes_all_followups_to_saved_results(ams_fixture):
+def test_joule_transcript_routes_all_followups_to_saved_results(ams_fixture, monkeypatch):
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", "off")
     ams_fixture.get_ticket_details.return_value = [
         {"ticketId": "ATG2608001", "name": "Priya", "assigintoindividual": 7},
         {"ticketId": "KAR2609015", "name": "Nikhil", "assigintoindividual": 8},
@@ -357,7 +358,9 @@ def test_planner_results_feed_assignment_and_ambiguous_sets_ask_for_scope(ams_fi
     ams_fixture.get_tickets.return_value[0]["assignee"] = "Priya"
     routing = AsyncMock(side_effect=[
         '{"action":"QUERY_TICKETS","analysis_plan":{"steps":[{"operation":"count","status":"Closed"},{"operation":"records","source":1,"field":"ticketStatus"}]}}',
+        '{"action":"QUERY_TICKETS","analysis_plan":{"steps":[{"operation":"assignments","scope":"previous"}]}}',
         '{"action":"QUERY_TICKETS","analysis_plan":{"steps":[{"operation":"count","status":"Closed"},{"operation":"count","status":"Open"},{"operation":"compare","left":1,"right":2}]}}',
+        '{"action":"QUERY_TICKETS","analysis_plan":{"steps":[{"operation":"assignments","scope":"previous"}]}}',
     ])
     monkeypatch.setattr("services.chat_orchestrator._call_llm", routing)
 
@@ -371,7 +374,7 @@ def test_planner_results_feed_assignment_and_ambiguous_sets_ask_for_scope(ams_fi
         await ask("Count closed tickets and show their statuses")
         assert "Priya" in (await ask("Who is assigned to these tickets?")).response
         await ask("Compare the number of closed tickets and the number of open tickets")
-        assert "more than one ticket set" in (await ask("Who is assigned to these tickets?")).response
+        assert "Which previous ticket set" in (await ask("Who is assigned to these tickets?")).response
 
     asyncio.run(run())
 

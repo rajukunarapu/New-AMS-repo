@@ -80,6 +80,9 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     success: bool
+    request_id: Optional[str] = None
+    examined_count: Optional[int] = None
+    returned_count: Optional[int] = None
     response: str
     data: Optional[List[Dict[str, Any]]] = None
     count: int = 0

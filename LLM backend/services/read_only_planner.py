@@ -23,6 +23,7 @@ from services.ticket_insights import _evidence, _key, _workflow, _solver, _statu
 from services.similar_ticket_service import _project_ticket
 from services.conversation_store import ConversationStore, ReadResult
 from services.tabular_analysis import AnalysisSpec, run_analysis
+from services.ticket_presentation import summarize_tickets
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Requirement = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -61,10 +62,15 @@ def issue_frequency_plan(message, query_plan):
 
 PLANNER_INSTRUCTION = """
 For every QUERY_TICKETS decision, include analysis_plan: {"requirements":[...],"steps":[...]}.
-This is required even for a single operation. Use list for ticket lists and records for field inspection.
+This is required even for a single operation. Use list for ticket lists, details for
+full ticket details, summarize for ticket summaries, and records only for explicit field inspection.
+details/list return all available ticket fields. summarize produces an evidence-based
+text summary only, without ticket cards. Never substitute description-only records for
+a full-details or summary request. For a summary of workflow resolutions use workflow
+then summarize source that workflow step. Keep counts, analytics and comparisons as their own operations.
 Do not change the legacy query_plan. Use at most six steps with these fields:
-- operation: list, count, breakdown, compare, symptoms, similar, workflow, records, sla, assignments, or unavailable.
-- limit: optional positive integer for list, only when the user requests a result limit.
+- operation: list, details, summarize, count, breakdown, compare, symptoms, similar, workflow, records, sla, assignments, or unavailable.
+- limit: optional positive integer for list/details/summarize, only when the user requests a result limit.
 - assignments ranks consultants using confirmed current assignments, with ticket
   references and missing-assignment coverage. Use it for workload and assignment questions.
 - scope: available or previous. Resolve references to prior tickets, consultants or
@@ -219,7 +225,7 @@ fields and execution limitations. Ask clarification for a material ambiguity.
 class Step(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    operation: Literal["list", "count", "breakdown", "compare", "symptoms", "similar", "workflow", "records", "sla", "unavailable", "assignments", "analyze"]
+    operation: Literal["list", "details", "summarize", "count", "breakdown", "compare", "symptoms", "similar", "workflow", "records", "sla", "unavailable", "assignments", "analyze"]
     analysis: AnalysisSpec | None = None
     limit: int | None = Field(default=None, ge=1, le=1000, strict=True)
     scope: Literal["available", "previous"] = "available"
@@ -236,7 +242,7 @@ class Step(BaseModel):
     ticket_type: Literal["Incident", "Change Request", "Service request", "S PO"] | None = None
     reporter: Text | None = None
     assignee: Text | None = None
-    ticket: Text | None = None
+    ticket: Text | None = Field(default=None, validation_alias=AliasChoices("ticket", "ticket_no"))
     topic: Text | None = None
     start: date | None = None
     end: date | None = None
@@ -251,7 +257,7 @@ class Step(BaseModel):
     def validate_arguments(self):
         if (self.operation == "analyze") != (self.analysis is not None):
             raise ValueError("Analyze requires a validated action pipeline")
-        if self.limit and self.operation != "list":
+        if self.limit and self.operation not in {"list", "details", "summarize"}:
             raise ValueError("Result limits apply to ticket lists")
         if self.source and (self.scope == "previous" or self.previous_set):
             raise ValueError("Use the source step for intermediate results, or previous scope for earlier conversation results")
@@ -490,6 +496,7 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
         title = title or {
             "count": "Ticket count", "breakdown": "Ticket breakdown",
             "list": "Matching tickets",
+            "details": "Ticket details", "summarize": "Ticket summary",
             "compare": "Comparison", "symptoms": "Most common reported issues",
             "similar": "Related historical tickets", "workflow": "Recorded workflow evidence",
             "records": "Ticket details", "sla": "Recorded SLA information",
@@ -600,13 +607,21 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
             if any(action.expression and action.expression.op == "date_diff" for action in step.analysis.actions):
                 lines.append("Durations use elapsed calendar time.")
             result = "\n\n".join(lines)
-        elif step.operation == "list":
+        elif step.operation in {"list", "details", "summarize"}:
             displayed = rows[:step.limit or 1000]
-            returned_records.extend(normalized[_key(row)] for row in displayed)
-            selections[index] = {_key(row): row for row in displayed}
-            result = f"**{len(rows)} matching tickets.**"
+            # Preserve workflow-enriched fields instead of reverting to the original row.
+            if step.operation != "summarize":
+                returned_records.extend(normalize_ticket_record(row) for row in displayed)
+            selected = displayed if step.limit is not None else rows
+            selections[index] = {_key(row): row for row in selected}
+            result = summarize_tickets(selected, _plain) if step.operation == "summarize" else f"**{len(rows)} matching tickets.**"
             if len(displayed) < len(rows):
-                result += f" Showing {len(displayed)} tickets."
+                if step.operation != "summarize":
+                    result += f"\nShowing {len(displayed)} full ticket records."
+                elif step.limit is not None:
+                    result += f"\nSummary limited to the requested {len(displayed)} of {len(rows)} matching tickets."
+                if step.limit is None and step.operation != "summarize":
+                    result += " All matches remain available for follow-up analysis."
         elif step.operation == "count":
             result = f"**{len(rows)} matching tickets.**"
         elif step.operation == "breakdown":
@@ -625,6 +640,7 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
             result = await _symptoms(rows, save_group_scope)
         elif step.operation == "records" and step.field != "assignee":
             records = []
+            returned_records.extend(normalize_ticket_record(row) for row in rows[:DETAIL_LIMIT])
             for row in rows[:DETAIL_LIMIT]:
                 key = _key(row)
                 value = normalized[key].get(step.field)
@@ -797,6 +813,10 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
                 ],
             ))
     unique_records = {_key(row): row for row in returned_records}
+    # Intermediate list/detail steps provide evidence, not extra cards, when
+    # the requested final presentation is a summary.
+    if plan.steps[-1].operation == "summarize":
+        unique_records = {}
     return ChatResponse(success=True, response="\n\n".join(sections), count=len(examined),
                         data=list(unique_records.values()) or None, action_type="query",
                         analysis_result=analytical_results or None)

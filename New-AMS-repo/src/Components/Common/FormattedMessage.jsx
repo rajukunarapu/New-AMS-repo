@@ -1132,6 +1132,15 @@ export const MultiTicketTable = ({ tickets }) => {
             ))}
           </dl>
 
+          <details style={{ marginTop: "8px" }}>
+            <summary style={{ cursor: "pointer", color: textColor, fontSize: "13px", fontWeight: 600 }}>
+              All recorded ticket details
+            </summary>
+            <div style={{ marginTop: "10px" }}>
+              <SingleTicketCard ticket={activeTicket} />
+            </div>
+          </details>
+
           {activeRemarks && (
             <div style={{ marginTop: "4px", padding: "8px 10px", background: headerBg, border: `1px solid ${tableBorder}`, borderRadius: "8px", fontSize: "12px" }}>
               <div style={{ color: mutedColor, fontWeight: 500, marginBottom: "2px" }}>Remarks / Resolution</div>

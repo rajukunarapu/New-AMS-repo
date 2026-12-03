@@ -17,6 +17,7 @@ from query_engine import _call_llm, detect_date_range, requested_ticket_status, 
 from services.classification_config import extract_requested_priorities
 from services.guardrails import check_fast_guardrail, verify_and_ground_ticket_narrative
 from services.llm_context import compact_conversation_result, compact_json
+from services.ticket_presentation import requested_presentation, enforce_presentation
 
 
 ORCHESTRATOR_SYSTEM_INSTRUCTION = """You are the enterprise AI Assistant and Master Dispatcher for Neovatic AMS (Application Management Services).
@@ -262,6 +263,8 @@ STRICT CUSTOMER ISOLATION POLICY:
 """
  
     explicit_read = dated_ticket_lookup or issue_frequency or result_followup
+    presentation = requested_presentation(clean_msg)
+    explicit_read = explicit_read or bool(presentation)
 
     def parse_decision(raw):
         if not isinstance(raw, str):
@@ -301,7 +304,9 @@ STRICT CUSTOMER ISOLATION POLICY:
                 from services.read_only_planner import AnalysisPlan
 
                 try:
-                    plan = AnalysisPlan.model_validate(decision["analysis_plan"])
+                    corrected_plan = enforce_presentation(decision["analysis_plan"], presentation, clean_msg)
+                    plan = AnalysisPlan.model_validate(corrected_plan)
+                    decision["analysis_plan"] = corrected_plan
                 except ValidationError as error:
                     print("[ChatPlanner] Rejected plan fields:", [
                         (item["loc"], item["type"]) for item in error.errors()

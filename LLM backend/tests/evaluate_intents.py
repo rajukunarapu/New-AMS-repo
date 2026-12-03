@@ -76,6 +76,10 @@ async def evaluate():
             decision = await asyncio.wait_for(run_chat_orchestrator(
                 case["question"], user_email="evaluation@neovatic.com", conversation_result=context,
             ), timeout=45)
+            if decision.get("error") == "model_provider_unavailable":
+                print(json.dumps({"case": case["name"], "blocked": True, "reason": "model_provider_unavailable",
+                                  "passed": passed, "total": len(CASES)}))
+                return False
             if case.get("action"):
                 assert decision.get("action") == case["action"], "wrong action"
                 passed += 1

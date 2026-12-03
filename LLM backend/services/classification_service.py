@@ -132,7 +132,7 @@ Respond with the exact JSON schema defined in system instructions.
             raw_response = await _call_llm(
                 prompt_text=prompt,
                 system_instruction=CLASSIFIER_SYSTEM_PROMPT,
-                json_response=True
+                json_response=True, feature="ticket_classification",
             )
         except Exception as ex:
             print(f"[TicketClassifier] Primary LLM call failed: {ex}")

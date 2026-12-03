@@ -15,6 +15,14 @@ from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta, timezone
 import pandas as pd
 import httpx
+from time import perf_counter
+from uuid import uuid4
+from services.llm_usage import feature as usage_feature, call_id as usage_call_id, record_usage, record_validation
+
+
+class LLMProviderUnavailable(RuntimeError):
+    """The configured provider cannot serve requests under its current account limits."""
+
 try:
     from pyi_env_hook import load_from_web_config
     load_from_web_config(override=True)
@@ -347,7 +355,7 @@ async def _call_model_by_name(model_name: str, prompt_text: str, system_instruct
         return None
 
     if model_name.startswith("gemini"):
-        return await _call_gemini(prompt_text, system_instruction=system_instruction, json_response=json_response)
+        return await _call_gemini(prompt_text, system_instruction=system_instruction, json_response=json_response, max_tokens=max_tokens)
 
     api_key = os.getenv("NVIDIA_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("OPENROUTER_API_KEY")
     base_url = os.getenv("NVIDIA_BASE_URL") or os.getenv("OPENROUTER_BASE_URL") or "https://integrate.api.nvidia.com/v1"
@@ -388,20 +396,35 @@ async def _call_model_by_name(model_name: str, prompt_text: str, system_instruct
     }
 
     llm_timeout = int(os.getenv("LLM_TIMEOUT", "60"))
+    started = perf_counter()
+    usage, status = None, "request_failed"
     try:
         async with httpx.AsyncClient(timeout=float(llm_timeout)) as client:
             res = await client.post(url, json=payload, headers=headers)
+            status = res.status_code
             if res.is_success:
                 data = res.json()
+                usage = data.get("usage")
                 if "choices" in data and len(data["choices"]) > 0:
                     msg = data["choices"][0].get("message", {})
                     content = msg.get("content")
                     if content and isinstance(content, str) and content.strip():
                         return content.strip()
             else:
-                print(f"[LLM] Model '{model_name}' returned status {res.status_code}: {res.text}")
+                if res.status_code in {402, 403}:
+                    error = res.json().get("error", {})
+                    metadata = error.get("metadata") or {}
+                    if res.status_code == 402 or metadata.get("limit_source") == "openrouter_key_limit":
+                        raise LLMProviderUnavailable("The model provider's spending or usage limit has been reached.")
+                print(f"[LLM] Model '{model_name}' returned status {res.status_code}.")
+    except LLMProviderUnavailable:
+        raise
     except Exception as e:
         print(f"[LLM] Model '{model_name}' request failed: {e}")
+    finally:
+        record_usage(model_name, "openai_compatible", prompt_text,
+                     messages[0]["content"] if messages[0]["role"] == "system" else "",
+                     usage, status, (perf_counter() - started) * 1000)
 
     return None
 
@@ -414,7 +437,7 @@ async def _call_nvidia(prompt_text, system_instruction=None, json_response=False
     return await _call_model_by_name(model, prompt_text, system_instruction=system_instruction, json_response=json_response, temperature=temperature, max_tokens=max_tokens)
 
 
-async def _call_gemini(prompt_text, system_instruction=None, json_response=False):
+async def _call_gemini(prompt_text, system_instruction=None, json_response=False, max_tokens=None):
     """
     Fallback LLM handler using Google Gemini API with native async support
     and automatic model fallback on quota limits.
@@ -435,11 +458,14 @@ async def _call_gemini(prompt_text, system_instruction=None, json_response=False
                 config["response_mime_type"] = "application/json"
             if system_instruction:
                 config["system_instruction"] = system_instruction
+            config["max_output_tokens"] = (512 if json_response else 1024) if max_tokens is None else int(max_tokens)
 
             gen_config = types.GenerateContentConfig(**config) if config else None
 
             candidate_models = ["gemini-2.5-flash", "gemini-3.6-flash"]
             for m in candidate_models:
+                started = perf_counter()
+                usage, status = None, "request_failed"
                 try:
                     import asyncio
                     llm_timeout = int(os.getenv("LLM_TIMEOUT", "60"))
@@ -451,6 +477,10 @@ async def _call_gemini(prompt_text, system_instruction=None, json_response=False
                         ),
                         timeout=llm_timeout
                     )
+                    status = "success"
+                    metadata = getattr(response, "usage_metadata", None)
+                    if metadata is not None:
+                        usage = metadata.model_dump() if hasattr(metadata, "model_dump") else None
                     if response and response.text:
                         return response.text
                 except Exception as ex_m:
@@ -460,13 +490,29 @@ async def _call_gemini(prompt_text, system_instruction=None, json_response=False
                     else:
                         print(f"[LLM] Gemini call failed for model '{m}': {ex_m}")
                         break
+                finally:
+                    record_usage(m, "gemini", prompt_text, system_instruction, usage, status,
+                                 (perf_counter() - started) * 1000)
         except Exception as ex:
             print(f"[LLM] Gemini initialization failed: {ex}")
 
     return None
 
 
-async def _call_llm(prompt_text, system_instruction=None, json_response=False, temperature: Optional[float] = None, max_tokens: Optional[int] = None, *, validate_response=None, attempt_timeout=None):
+async def _call_llm(prompt_text, system_instruction=None, json_response=False, temperature: Optional[float] = None, max_tokens: Optional[int] = None, *, validate_response=None, attempt_timeout=None, feature="unspecified"):
+    token = usage_feature.set(feature)
+    id_token = usage_call_id.set(uuid4().hex)
+    try:
+        return await _call_llm_with_fallbacks(
+            prompt_text, system_instruction, json_response, temperature, max_tokens,
+            validate_response=validate_response, attempt_timeout=attempt_timeout,
+        )
+    finally:
+        usage_feature.reset(token)
+        usage_call_id.reset(id_token)
+
+
+async def _call_llm_with_fallbacks(prompt_text, system_instruction=None, json_response=False, temperature: Optional[float] = None, max_tokens: Optional[int] = None, *, validate_response=None, attempt_timeout=None):
     """
     Unified async LLM call handler with multi-tiered fallback:
     1. Primary Model (MAIN_MODEL or NVIDIA_MODEL)
@@ -477,18 +523,28 @@ async def _call_llm(prompt_text, system_instruction=None, json_response=False, t
     3. Final Safety Net: Google Gemini API / Heuristic Query Engine
     """
     main_model = os.getenv("MAIN_MODEL") or os.getenv("NVIDIA_MODEL") or "nvidia/nemotron-3-super-120b-a12b"
+    provider_failures = []
+
+    def accepted(model, response):
+        valid = bool(response) and (validate_response is None or validate_response(response))
+        record_validation(model, valid)
+        return valid
 
     async def attempt(model):
         import asyncio
 
         if model is None:
-            call = _call_gemini(prompt_text, system_instruction=system_instruction, json_response=json_response)
+            call = _call_gemini(prompt_text, system_instruction=system_instruction, json_response=json_response, max_tokens=max_tokens)
         else:
             call = _call_model_by_name(
                 model, prompt_text, system_instruction=system_instruction, json_response=json_response,
                 temperature=temperature, max_tokens=max_tokens,
             )
-        return await asyncio.wait_for(call, timeout=attempt_timeout) if attempt_timeout else await call
+        try:
+            return await asyncio.wait_for(call, timeout=attempt_timeout) if attempt_timeout else await call
+        except LLMProviderUnavailable as error:
+            provider_failures.append(error)
+            raise
 
     fallback_env = os.getenv("FALLBACK_MODELS")
     if fallback_env and fallback_env.strip():
@@ -503,7 +559,7 @@ async def _call_llm(prompt_text, system_instruction=None, json_response=False, t
     print(f"[LLM] Calling primary model '{main_model}'...")
     try:
         res = await attempt(main_model)
-        if res and (validate_response is None or validate_response(res)):
+        if accepted(main_model, res):
             print(f"[LLM] Primary model '{main_model}' responded successfully.")
             return res
     except Exception as e:
@@ -519,7 +575,7 @@ async def _call_llm(prompt_text, system_instruction=None, json_response=False, t
 
         try:
             fb_res = await attempt(fb_model)
-            if fb_res and (validate_response is None or validate_response(fb_res)):
+            if accepted(fb_model, fb_res):
                 print(f"[LLM] Fallback model '{fb_model}' responded successfully.")
                 return fb_res
         except Exception as e:
@@ -531,12 +587,14 @@ async def _call_llm(prompt_text, system_instruction=None, json_response=False, t
     print("[LLM] All primary and fallback models failed. Trying Google Gemini safety net...")
     try:
         gemini_res = await attempt(None)
-        if gemini_res and (validate_response is None or validate_response(gemini_res)):
+        if accepted("gemini_safety_net", gemini_res):
             print("[LLM] Google Gemini safety net responded successfully.")
             return gemini_res
     except Exception as e:
         print(f"[LLM] Google Gemini safety net exception: {e}")
 
+    if provider_failures:
+        raise provider_failures[-1]
     return None
 
 
@@ -921,7 +979,7 @@ Generate a valid JSON object matching this exact structure:
 Respond ONLY with the JSON object. Do not include markdown code block syntax unless required.
 """
 
-    raw_response = await _call_llm(prompt, system_instruction=SYSTEM_PROMPT, json_response=True)
+    raw_response = await _call_llm(prompt, system_instruction=SYSTEM_PROMPT, json_response=True, feature="legacy_query_planner")
     plan = None
     if raw_response:
         try:
@@ -1978,7 +2036,7 @@ METRICS:
 Write the natural language response:
 """
 
-    natural_res = await _call_llm(prompt, system_instruction=SYSTEM_PROMPT)
+    natural_res = await _call_llm(prompt, system_instruction=SYSTEM_PROMPT, feature="legacy_query_answer")
 
     if natural_res:
         return natural_res.strip()

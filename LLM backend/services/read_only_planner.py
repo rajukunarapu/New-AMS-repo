@@ -19,11 +19,13 @@ from query_engine import (
 )
 from services.similar_ticket_service import _description, _rank_available, _redact_for_embedding
 from services.sla_reminder_store import SLATracker
-from services.ticket_insights import _evidence, _key, _workflow
+from services.ticket_insights import _evidence, _key, _workflow, _solver, _status, _TERMINAL
 from services.similar_ticket_service import _project_ticket
 from services.conversation_store import ConversationStore, ReadResult
+from services.tabular_analysis import AnalysisSpec, run_analysis
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Requirement = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 Dimension = Literal["clientName", "ticketStatus", "priority", "assigntogroup", "typeofticket"]
 DETAIL_LIMIT = 5
 SYMPTOM_LIMIT = 100
@@ -70,6 +72,10 @@ Do not change the legacy query_plan. Use at most six steps with these fields:
   priority or status filters. Standalone questions use available.
 - result_name: a short descriptive name for a ticket set, such as November SAP MM tickets.
 - previous_set: when scope is previous, optional exact name from conversation_result.named_sets.
+  ticket_ids and named_sets contain previews only; ticket_count/named_set_counts
+  describe full backend-held sets. Never treat previews as complete results or
+  enumerate them into ticket filters. scope previous resolves the entire stored
+  set at execution; previous_set selects the entire named set.
 - requirement: briefly state the part of the user's request this step answers.
   Represent EVERY requested part with a step, using unavailable for unsupported facts.
 - At the plan level include requirements, an array of the user's requested answers.
@@ -128,16 +134,98 @@ earlier step in the CURRENT plan, use source with its 1-based index. For example
 similar followed by workflow requires workflow source 1, not scope previous.
 """
 
+PLANNER_INSTRUCTION += """
+GENERAL ANALYSIS:
+Use operation analyze with analysis.actions for unfamiliar analytical questions.
+Compose reusable actions instead of treating available-data calculations as unavailable.
+assignments returns raw assignment counts only. It cannot answer a percentage,
+share, average, median or elapsed-duration requirement; use analyze for those.
+Available canonical fields:
+ticket_id, txn_id, client, module, status, priority, ticket_type, assignee, reporter, reporter_email,
+created_at, closed_at, resolved_at, resolved_by, description, resolution,
+root_cause, remarks, approved_hours, working_days, acknowledged_at, assigned_at.
+created_at is the reported/creation timestamp. closed_at is recorded closure.
+resolved_at and resolved_by require explicit recorded resolution evidence. Never
+replace them with closed_at or assignee. Missing evidence stays unknown.
+acknowledged_at is customerAcknowledgedOn. assigned_at requires an explicit
+assignment timestamp; created_at is not an assignment timestamp. working_days
+is the recorded AMS field, not an independently verified business calendar.
+An open ticket's current age uses now minus created_at only when age is requested.
+All duration calculations are elapsed calendar time. Business-hour calculations
+require an authoritative business-calendar source; mark that part unavailable.
+Normalize priority to High, Very High, Medium, Low and status to backend values
+(open is a family filter; use the step's status filter for Open tickets).
+For closed counts test status equals closed. Status not equal open is not a
+closed predicate because statuses include assigned, waiting, resolved, cancelled.
+Use the step's existing client, status, priority, group, ticket and date filters
+to select the population before analysis.
+
+Actions form an ordered pipeline (maximum 12):
+derive: {"type":"derive","name":"new_column","expression":EXPR}
+filter: {"type":"filter","expression":EXPR}
+aggregate: {"type":"aggregate","group_by":["client"],"metrics":[
+ {"name":"ticket_count","function":"count"},
+ {"name":"mean_value","function":"mean","field":"new_column"}]}
+window: same metrics and optional group_by as aggregate, but attaches the computed
+values to each input row without collapsing rows. Use a global window count or sum
+for a denominator or baseline, then group, filter or derive as needed.
+Metric functions: count (rows or non-null numeric measurements), count_if (true boolean values),
+count_non_null (explicitly count known boolean measurements),
+distinct_count, sum, mean, median, min, max. COUNT of a boolean counts both true
+and false; use count_if for a conditional numerator.
+sort: {"type":"sort","fields":["mean_value"],"direction":"asc"}
+select: {"type":"select","fields":["client","mean_value"]}
+limit: {"type":"limit","count":10}
+Expressions (maximum depth 8):
+{"op":"field","field":"created_at"}
+{"op":"literal","value":10}
+{"op":"now"}
+{"op":"date_diff","unit":"days","args":[END_EXPR,START_EXPR]}
+{"op":"date_part","part":"year_month","args":[DATE_EXPR]}
+date_part supports year, month, day, weekday, year_month for time-series grouping.
+{"op":"divide","args":[NUMERATOR_EXPR,DENOMINATOR_EXPR]}
+{"op":"percentage","args":[NUMERATOR_EXPR,DENOMINATOR_EXPR]} returns a percentage.
+Use percentage for percentage/share questions instead of leaving a fraction.
+For conditional counts, derive a boolean condition then count_if that field.
+For example count_if(status equals closed) supplies a closed numerator while
+count without a field supplies the population denominator. Retain both values.
+Other operators: add, subtract, multiply, coalesce, eq, ne, gt, gte, lt, lte,
+and, or, not, contains, in, if, is_missing. Pass operands in args.
+if takes [BOOLEAN_EXPR, TRUE_EXPR, FALSE_EXPR].
+Null dates, negative durations and division by zero produce unknown values.
+Aggregation excludes unknown measurements and reports coverage.
+Date differences can feed aggregates; aggregate columns can feed arithmetic,
+percentages, sorting and selection. Preserve denominators with window before filtering when
+calculating percentages. For fastest typical performance, use mean elapsed time
+and display sample counts; explicitly state the selected metric. Avoid ranking
+people with missing resolver evidence.
+
+Example shape of a general plan:
+{"operation":"analyze","analysis":{"actions":[
+ {"type":"derive","name":"elapsed_days","expression":{"op":"date_diff","unit":"days",
+  "args":[{"op":"field","field":"closed_at"},{"op":"field","field":"created_at"}]}},
+ {"type":"aggregate","group_by":["client"],"metrics":[
+  {"name":"mean_days","function":"mean","field":"elapsed_days"},
+  {"name":"measured_tickets","function":"count","field":"elapsed_days"}]},
+ {"type":"sort","fields":["mean_days"],"direction":"asc"}
+]}}
+Use workflow before analyze when recorded resolution evidence must be enriched.
+Workflow inspects at most five tickets; preserve that coverage in the answer.
+If resource_observations is supplied, revise the plan using actual populated
+fields and execution limitations. Ask clarification for a material ambiguity.
+"""
+
 
 class Step(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    operation: Literal["list", "count", "breakdown", "compare", "symptoms", "similar", "workflow", "records", "sla", "unavailable", "assignments"]
+    operation: Literal["list", "count", "breakdown", "compare", "symptoms", "similar", "workflow", "records", "sla", "unavailable", "assignments", "analyze"]
+    analysis: AnalysisSpec | None = None
     limit: int | None = Field(default=None, ge=1, le=1000, strict=True)
     scope: Literal["available", "previous"] = "available"
     previous_set: Text | None = None
     result_name: Text | None = None
-    requirement: Text | None = None
+    requirement: Requirement | None = None
     answers: list[int] = Field(default_factory=list)
     source: int | None = Field(default=None, ge=1, strict=True)
     topic_from: int | None = Field(default=None, ge=1, strict=True)
@@ -161,6 +249,8 @@ class Step(BaseModel):
 
     @model_validator(mode="after")
     def validate_arguments(self):
+        if (self.operation == "analyze") != (self.analysis is not None):
+            raise ValueError("Analyze requires a validated action pipeline")
         if self.limit and self.operation != "list":
             raise ValueError("Result limits apply to ticket lists")
         if self.source and (self.scope == "previous" or self.previous_set):
@@ -195,7 +285,38 @@ class AnalysisPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     steps: list[Step] = Field(min_length=1, max_length=6)
-    requirements: list[Text] = Field(default_factory=list, max_length=12)
+    requirements: list[Requirement] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="before")
+    @classmethod
+    def compile_action_pipeline(cls, value):
+        if not isinstance(value, dict) or not isinstance(value.get("steps"), list) or not value["steps"]:
+            return value
+        steps = value["steps"]
+        primitive_types = {"derive", "filter", "aggregate", "window", "sort", "select", "limit"}
+        if not all(isinstance(step, dict) and step.get("operation", step.get("type")) in primitive_types for step in steps):
+            return value
+        actions = []
+        answers = set()
+        metadata = {"answers", "requirement", "result_name", "scope", "previous_set", "source"}
+        for index, step in enumerate(steps):
+            if step.get("source") is not None and (not index or step["source"] != index):
+                raise ValueError("A flat pipeline may reference only its immediately preceding action")
+            if index and any(step.get(key) not in (None, steps[0].get(key)) for key in ("scope", "previous_set")):
+                raise ValueError("A pipeline must use one input scope")
+            actions.append({
+                **{key: item for key, item in step.items() if key not in metadata | {"operation", "type"}},
+                "type": step.get("operation", step.get("type")),
+            })
+            answers.update(step.get("answers") or [])
+        compiled = {
+            "operation": "analyze", "analysis": {"actions": actions},
+            "answers": sorted(answers) if answers else list(range(1, len(value.get("requirements", [])) + 1)),
+        }
+        for key in ("scope", "previous_set", "result_name"):
+            if steps[0].get(key) is not None:
+                compiled[key] = steps[0][key]
+        return {**value, "steps": [compiled]}
 
     @model_validator(mode="after")
     def validate_references(self):
@@ -318,6 +439,7 @@ async def _symptoms(rows, on_group_scope=None):
             json_response=True, temperature=0, max_tokens=3000,
             validate_response=valid_groups,
             attempt_timeout=25,
+            feature="recurring_issues",
         )
         ranked, assigned = parse_groups(raw)
     except Exception as exc:
@@ -360,6 +482,7 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
     examined = set()
     named_sets = {}
     returned_records = []
+    analytical_results = []
     previous = ConversationStore().load(email, session_id) if email else None
 
     for index, step in enumerate(plan.steps, 1):
@@ -371,6 +494,7 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
             "similar": "Related historical tickets", "workflow": "Recorded workflow evidence",
             "records": "Ticket details", "sla": "Recorded SLA information",
             "assignments": "Consultant assignments", "unavailable": step.subject,
+            "analyze": "Ticket analysis",
         }[step.operation]
         if step.operation == "unavailable":
             sections.append(f"**{index}. {_plain(step.subject)}**\n\nNo connected source can establish this fact.")
@@ -441,7 +565,42 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
         rows = [source[key] for record in frame.to_dict(orient="records") if (key := _key(record)) in source]
         selections[index] = {_key(row): row for row in rows}
         examined.update(selections[index])
-        if step.operation == "list":
+        if step.operation == "analyze":
+            if role == "customer" and step.analysis.required_fields() & {"assignee", "resolved_by"}:
+                sections.append("Consultant evidence is restricted for this account.")
+                selections[index] = None
+                continue
+            calculation = run_analysis(step.analysis, rows)
+            analytical_results.append(calculation)
+            references = set(calculation["ticket_ids"])
+            selections[index] = {_key(row): row for row in rows if _key(row) in references}
+            table = calculation["rows"]
+            lines = [f"Analyzed **{len(rows)}** matching tickets."]
+            if table:
+                columns = list(table[0])
+                lines.append("| " + " | ".join(_plain(column.replace("_", " ")) for column in columns) + " |")
+                lines.append("| " + " | ".join("---" for _ in columns) + " |")
+                for record in table:
+                    lines.append("| " + " | ".join(
+                        _plain(record[column]) if record.get(column) is not None else "Not recorded"
+                        for column in columns
+                    ) + " |")
+                if calculation["result_rows"] > len(table):
+                    lines.append(f"Showing {len(table)} of {calculation['result_rows']} analytical results.")
+            else:
+                lines.append("No records met the analytical conditions.")
+            for coverage in calculation["coverage"]:
+                if coverage.get("missing"):
+                    subject = coverage.get("field") or coverage.get("metric")
+                    lines.append(f"{_plain(subject)} — {coverage['available']} usable measurements; {coverage['missing']} unavailable.")
+                if coverage.get("unknown_predicates"):
+                    lines.append(f"{coverage['unknown_predicates']} records could not be evaluated because required evidence was missing.")
+            if calculation["coverage_entries"] > len(calculation["coverage"]):
+                lines.append("Coverage details are limited to the first 100 entries.")
+            if any(action.expression and action.expression.op == "date_diff" for action in step.analysis.actions):
+                lines.append("Durations use elapsed calendar time.")
+            result = "\n\n".join(lines)
+        elif step.operation == "list":
             displayed = rows[:step.limit or 1000]
             returned_records.extend(normalized[_key(row)] for row in displayed)
             selections[index] = {_key(row): row for row in displayed}
@@ -567,6 +726,7 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
                     return_exceptions=True,
                 )
                 lines = []
+                enriched = {}
                 for row, workflow in zip(rows, steps):
                     unavailable = isinstance(workflow, Exception)
                     if isinstance(workflow, AMSUnauthorized):
@@ -574,6 +734,23 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
                     if unavailable:
                         workflow = []
                     evidence = _evidence(row, workflow)
+                    terminal = [entry for entry in workflow if _status(entry) in _TERMINAL]
+                    resolvers = {_solver(entry) for entry in terminal} - {None}
+                    observed_dates = {
+                        str(entry[field]) for entry in terminal
+                        for field in ("resolvedon", "resolvedDate", "resolvedAt") if entry.get(field)
+                    }
+                    record = {**row}
+                    if evidence["resolution"]:
+                        record["resolution"] = evidence["resolution"]
+                    if evidence["root_cause"]:
+                        record["rootCause"] = evidence["root_cause"]
+                    resolver = _solver(row) or (next(iter(resolvers)) if len(resolvers) == 1 else None)
+                    if resolver:
+                        record["resolvedBy"] = resolver
+                    if len(observed_dates) == 1 and not any(row.get(field) for field in ("resolvedon", "resolvedDate", "resolvedAt")):
+                        record["resolvedon"] = next(iter(observed_dates))
+                    enriched[_key(row)] = record
                     values = [
                         f"{field.replace('_', ' ').title()} — {_plain(evidence[field][:500])}"
                         for field in ("resolution", "root_cause", "closing_note", "outcome") if evidence[field]
@@ -591,6 +768,7 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
                     if unavailable:
                         values.append("Workflow lookup unavailable.")
                     lines.append(f"- **{_plain(_key(row))}** — " + (" · ".join(values) or "No relevant recorded evidence available."))
+                selections[index] = enriched
                 result = "\n".join(lines) or "No matching tickets to inspect."
                 if len(rows) > DETAIL_LIMIT:
                     result += f"\nWorkflow evidence shown for {DETAIL_LIMIT} of {len(rows)} matching tickets."
@@ -620,4 +798,5 @@ async def execute_analysis(raw_plan, ams, tickets, role, *, email=None, session_
             ))
     unique_records = {_key(row): row for row in returned_records}
     return ChatResponse(success=True, response="\n\n".join(sections), count=len(examined),
-                        data=list(unique_records.values()) or None, action_type="query")
+                        data=list(unique_records.values()) or None, action_type="query",
+                        analysis_result=analytical_results or None)

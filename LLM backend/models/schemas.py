@@ -83,6 +83,7 @@ class ChatResponse(BaseModel):
     request_id: Optional[str] = None
     examined_count: Optional[int] = None
     returned_count: Optional[int] = None
+    analysis_result: Optional[List[Dict[str, Any]]] = None
     response: str
     data: Optional[List[Dict[str, Any]]] = None
     count: int = 0

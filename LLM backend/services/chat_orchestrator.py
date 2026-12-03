@@ -13,9 +13,10 @@ import re
 import json
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
-from query_engine import _call_llm, detect_date_range, requested_ticket_status, SAP_AI_NAME
+from query_engine import _call_llm, detect_date_range, requested_ticket_status, SAP_AI_NAME, LLMProviderUnavailable
 from services.classification_config import extract_requested_priorities
 from services.guardrails import check_fast_guardrail, verify_and_ground_ticket_narrative
+from services.llm_context import compact_conversation_result, compact_json
 
 
 ORCHESTRATOR_SYSTEM_INSTRUCTION = """You are the enterprise AI Assistant and Master Dispatcher for Neovatic AMS (Application Management Services).
@@ -182,6 +183,7 @@ async def run_chat_orchestrator(
     customer_client: Optional[str] = None,
     user_email: Optional[str] = None,
     conversation_result: Optional[Dict[str, Any]] = None,
+    resource_observations: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Executes single-pass semantic understanding on the user's message using the primary LLM.
@@ -225,7 +227,9 @@ async def run_chat_orchestrator(
         "recent_conversation": _sanitize_history_context(history)
     }
     if conversation_result is not None:
-        user_payload_dict["conversation_result"] = conversation_result
+        user_payload_dict["conversation_result"] = compact_conversation_result(conversation_result)
+    if resource_observations is not None:
+        user_payload_dict["resource_observations"] = resource_observations
  
     if customer_client:
         user_payload_dict["customer_account_organization"] = customer_client
@@ -233,7 +237,7 @@ async def run_chat_orchestrator(
     if known_clients:
         user_payload_dict["reference_client_names"] = known_clients[:30]
  
-    user_payload = json.dumps(user_payload_dict, ensure_ascii=False)
+    user_payload = compact_json(user_payload_dict)
  
     system_instruction = ORCHESTRATOR_SYSTEM_INSTRUCTION
     use_analysis = not has_screenshot and planner_mode() in {"shadow", "on"}
@@ -337,12 +341,19 @@ STRICT CUSTOMER ISOLATION POLICY:
             system_instruction=system_instruction,
             json_response=True,
             temperature=0.7,
-            max_tokens=2600 if use_analysis else 400,
+            max_tokens=4000 if use_analysis else 400,
             validate_response=lambda reply: parse_decision(reply) is not None,
+            feature="evidence_replan" if resource_observations and resource_observations.get("initial_plan") else "chat_planner",
         )
         decision = parse_decision(raw_res)
         if decision is not None:
             return decision
+    except LLMProviderUnavailable:
+        return {
+            "action": "CONVERSATIONAL",
+            "conversational_response": "The AI provider's usage limit has been reached. An administrator needs to restore provider access before this request can be analyzed.",
+            "error": "model_provider_unavailable",
+        }
     except Exception as err:
         print(f"[ChatOrchestrator] Orchestration parse error: {err}")
 
@@ -565,7 +576,7 @@ async def generate_dynamic_query_narrative(
             system_instruction=DYNAMIC_SYNTHESIZER_PROMPT,
             json_response=False,
             temperature=0.6,
-            max_tokens=450
+            max_tokens=450, feature="query_narrative",
         )
         if narrative and len(narrative.strip()) >= 15:
             return verify_and_ground_ticket_narrative(narrative.strip(), count, sample_records, query_plan)

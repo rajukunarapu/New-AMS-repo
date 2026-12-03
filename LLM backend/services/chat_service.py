@@ -39,11 +39,42 @@ _customer_client_cache: Dict[str, Optional[str]] = {}
 logger = logging.getLogger(__name__)
 
 
-async def _run_read_analysis(plan, ams, tickets, role, mode, email, session_id):
+async def _run_read_analysis(plan, ams, tickets, role, mode, email, session_id, question=None):
     def save_scope(rows):
         remember_query_results(email, session_id, rows)
 
     try:
+        from services.read_only_planner import AnalysisPlan
+        from services.tabular_analysis import profile_records
+
+        validated = AnalysisPlan.model_validate(plan)
+        analytical = [step for step in validated.steps if step.operation == "analyze"]
+        if analytical and tickets and question and not any(step.operation == "workflow" for step in validated.steps):
+            profile = profile_records(tickets or [])
+            fields = set().union(*(step.analysis.required_fields() for step in analytical))
+            missing = fields & {"resolved_at", "resolved_by", "resolution", "root_cause"}
+            missing = {field for field in missing if profile["populated_fields"][field] == 0}
+            if missing and role != "customer":
+                from services.chat_orchestrator import run_chat_orchestrator
+
+                prior = ConversationStore().load(email, session_id)
+                try:
+                    revised = await asyncio.wait_for(run_chat_orchestrator(
+                        question,
+                        conversation_result=prior.model_dump(mode="json") if prior else None,
+                        resource_observations={
+                            "profile": profile, "missing_requested_fields": sorted(missing),
+                            "initial_plan": plan,
+                            "instruction": "Revise once using recorded workflow evidence or explicitly mark unsupported parts. Do not infer a resolver from assignee or a resolution date from closure.",
+                        },
+                    ), timeout=30)
+                    if revised.get("action") == "QUERY_TICKETS" and revised.get("analysis_plan"):
+                        AnalysisPlan.model_validate(revised["analysis_plan"])
+                        plan = revised["analysis_plan"]
+                    elif revised.get("action") == "CONVERSATIONAL" and revised.get("conversational_response") and not revised.get("error"):
+                        return ChatResponse(success=True, response=revised["conversational_response"], action_type="chat")
+                except (asyncio.TimeoutError, ValueError):
+                    logger.info("Evidence-based replanning was unavailable; executing with explicit missing-data coverage.")
         response = await asyncio.wait_for(
             execute_analysis(
                 plan, ams, tickets or [], role, email=email, session_id=session_id,
@@ -92,7 +123,7 @@ async def _try_compound_insight(request, ams, mode):
                     tickets = previous_result_scope(email, request.session_id, tickets)
                     if tickets is None:
                         return None
-                return await _run_read_analysis(plan, ams, tickets, role, mode, email, request.session_id)
+                return await _run_read_analysis(plan, ams, tickets, role, mode, email, request.session_id, question=request.message)
     except AMSUnauthorized:
         raise
     except Exception as exc:
@@ -171,6 +202,11 @@ class ChatService:
                 request.message, history=request.history, user_email=request.username,
                 conversation_result=context,
             )
+            if isinstance(decision, dict) and decision.get("error"):
+                return ChatResponse(
+                    success=False, response=decision["conversational_response"],
+                    error=decision["error"], action_type="error",
+                )
             if isinstance(decision, dict) and decision.get("action") == "QUERY_TICKETS" and decision.get("analysis_plan"):
                 email, role, visible = verified or await load_verified_ticket_scope(
                     ams, request.username, require_customer_opt_in=False,
@@ -178,7 +214,7 @@ class ChatService:
                 if role == "restricted":
                     raise HTTPException(status_code=403, detail="AMS customer organization could not be verified.")
                 analysis = await _run_read_analysis(
-                    decision["analysis_plan"], ams, visible, role, mode, email, request.session_id,
+                    decision["analysis_plan"], ams, visible, role, mode, email, request.session_id, question=request.message,
                 )
                 if analysis is not None:
                     return analysis
@@ -529,6 +565,11 @@ class ChatService:
             )
  
             action = decision.get("action")
+            if decision.get("error"):
+                return ChatResponse(
+                    success=False, response=decision["conversational_response"],
+                    error=decision["error"], ticket_draft=active_draft, action_type="error",
+                )
  
             # --- BRANCH 1: CONVERSATIONAL or OUT_OF_DOMAIN (Greetings, Capabilities, Small Talk, Domain Deflections) ---
             if action in ["CONVERSATIONAL", "OUT_OF_DOMAIN"]:
@@ -648,7 +689,7 @@ class ChatService:
                 if (mode in {"shadow", "on"} and decision.get("analysis_plan")
                         and not incoming_screenshot and not active_draft and not request.draft_action):
                     analysis = await _run_read_analysis(
-                        decision["analysis_plan"], ams, tickets_data, role, mode, email, request.session_id,
+                        decision["analysis_plan"], ams, tickets_data, role, mode, email, request.session_id, question=request.message,
                     )
                     if analysis is not None:
                         return analysis

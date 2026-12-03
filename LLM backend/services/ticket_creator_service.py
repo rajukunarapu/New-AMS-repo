@@ -178,7 +178,7 @@ async def classify_user_intent_with_llm(prompt: str, history: Optional[List[Dict
         user_payload += f"\nRecent Context:\n{json.dumps(clean_h)}"
 
     try:
-        raw_res = await _call_llm(user_payload, system_instruction=system_instruction, json_response=True)
+        raw_res = await _call_llm(user_payload, system_instruction=system_instruction, json_response=True, feature="ticket_draft")
         if raw_res:
             res_clean = re.sub(r'```json\s*', '', raw_res)
             res_clean = re.sub(r'```\s*$', '', res_clean).strip()
@@ -606,7 +606,7 @@ User's new message:
 Respond ONLY with a JSON object containing the 11 fields. If a field was not mentioned and is not in current draft, use null.
 """
 
-    raw_response = await _call_llm(extraction_prompt, system_instruction=system_prompt, json_response=True)
+    raw_response = await _call_llm(extraction_prompt, system_instruction=system_prompt, json_response=True, feature="ticket_field_extraction")
     merged = dict(current_draft)
     llm_success = False
 
@@ -1149,7 +1149,7 @@ Respond with a JSON object:
 }}
 """
 
-    raw_response = await _call_llm(intent_prompt, system_instruction=system_instruction, json_response=True)
+    raw_response = await _call_llm(intent_prompt, system_instruction=system_instruction, json_response=True, feature="ticket_draft_intent")
     if raw_response:
         try:
             cleaned = raw_response.strip()

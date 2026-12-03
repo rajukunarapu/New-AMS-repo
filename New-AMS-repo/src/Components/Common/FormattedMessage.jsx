@@ -1,4 +1,4 @@
-import React, { useState, useContext } from "react";
+import React, { useState, useContext, useRef, useEffect } from "react";
 import ThemeContext from "../../Context/ThemeContext";
 
 // Standard label definitions for AMS ticket properties
@@ -463,13 +463,66 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
   );
 };
 
+const DEFAULT_COL_WIDTHS = {
+  id: 112,
+  client: 126,
+  description: null,
+  priority: 196,
+  status: 196,
+};
+const DEFAULT_TABLE_HEIGHT = 252;
+const DEFAULT_DETAIL_WIDTH = 290;
+
 /**
- * Multi Ticket Table with split-pane master-detail view & quick filter
+ * Multi Ticket Table with adjustable columns, height, and split-pane master-detail view
  */
 export const MultiTicketTable = ({ tickets }) => {
   const isDark = useIsDark();
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [filterText, setFilterText] = useState("");
+  const [colWidths, setColWidths] = useState(DEFAULT_COL_WIDTHS);
+  const [tableHeight, setTableHeight] = useState(DEFAULT_TABLE_HEIGHT);
+  const [detailWidth, setDetailWidth] = useState(DEFAULT_DETAIL_WIDTH);
+  const [isNarrow, setIsNarrow] = useState(false);
+  const [activeResize, setActiveResize] = useState(null);
+
+  const containerRef = useRef(null);
+  const thRefs = useRef({});
+  const dragCleanupRef = useRef(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const updateWidth = () => setIsNarrow(el.getBoundingClientRect().width < 640);
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!activeResize) return undefined;
+    const cursor =
+      activeResize === "height"
+        ? "ns-resize"
+        : activeResize === "detail"
+          ? "ew-resize"
+          : "col-resize";
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = cursor;
+    document.body.style.userSelect = "none";
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+    };
+  }, [activeResize]);
+
+  useEffect(() => {
+    return () => {
+      if (dragCleanupRef.current) dragCleanupRef.current();
+    };
+  }, []);
 
   if (!tickets || !Array.isArray(tickets) || tickets.length === 0) return null;
 
@@ -481,23 +534,101 @@ export const MultiTicketTable = ({ tickets }) => {
   const rowBorder = isDark ? "#1e293b" : "#e2e8f0";
   const accentColor = isDark ? "#34d399" : "#047857";
   const selectedRowBg = isDark ? "rgba(16, 185, 129, 0.16)" : "#ecfdf5";
+  const handleHoverColor = isDark ? "#34d399" : "#10b981";
+
+  const startDrag = (onMove, kind) => {
+    if (dragCleanupRef.current) dragCleanupRef.current();
+    setActiveResize(kind);
+
+    const handleMouseMove = (ev) => onMove(ev);
+    const cleanup = () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", cleanup);
+      setActiveResize(null);
+      dragCleanupRef.current = null;
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", cleanup);
+    dragCleanupRef.current = cleanup;
+  };
+
+  const handleColResizeStart = (colKey, minWidth, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const thEl = thRefs.current[colKey];
+    const startWidth = thEl ? thEl.getBoundingClientRect().width : colWidths[colKey] || minWidth;
+    const startX = e.clientX;
+
+    startDrag(
+      (ev) => {
+        const nextWidth = Math.max(minWidth, Math.round(startWidth + (ev.clientX - startX)));
+        setColWidths((prev) => ({ ...prev, [colKey]: nextWidth }));
+      },
+      `col-${colKey}`
+    );
+  };
+
+  const handleHeightResizeStart = (e) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startHeight = tableHeight;
+    startDrag(
+      (ev) => {
+        const nextHeight = Math.min(680, Math.max(140, Math.round(startHeight + (ev.clientY - startY))));
+        setTableHeight(nextHeight);
+      },
+      "height"
+    );
+  };
+
+  const handleDetailResizeStart = (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = detailWidth;
+    const containerWidth = containerRef.current ? containerRef.current.getBoundingClientRect().width : 900;
+    const maxDetail = Math.min(540, Math.max(260, Math.round(containerWidth * 0.55)));
+    startDrag(
+      (ev) => {
+        const nextWidth = Math.min(maxDetail, Math.max(220, Math.round(startWidth + (startX - ev.clientX))));
+        setDetailWidth(nextWidth);
+      },
+      "detail"
+    );
+  };
 
   const query = filterText.trim().toLowerCase();
   const filteredTickets = query
     ? tickets.filter((row) =>
-        [
-          getFieldValue(row, ["ticketNo", "ticketId", "txnId", "id"]),
-          getFieldValue(row, ["clientName", "client"]),
-          getFieldValue(row, ["typeofticket", "typeOfTicket", "type", "ticketType"]),
-          getFieldValue(row, ["priority"]),
-          getFieldValue(row, ["ticketStatus", "status"]),
-          getFieldValue(row, ["assigntogroup", "group", "module"]),
-          getFieldValue(row, ["descriptionofTicket", "description", "name"]),
-        ]
-          .filter(Boolean)
-          .some((val) => String(val).toLowerCase().includes(query))
-      )
+      [
+        getFieldValue(row, ["ticketNo", "ticketId", "txnId", "id"]),
+        getFieldValue(row, ["clientName", "client"]),
+        getFieldValue(row, ["typeofticket", "typeOfTicket", "type", "ticketType"]),
+        getFieldValue(row, ["priority"]),
+        getFieldValue(row, ["ticketStatus", "status"]),
+        getFieldValue(row, ["assigntogroup", "group", "module"]),
+        getFieldValue(row, ["descriptionofTicket", "description", "name"]),
+      ]
+        .filter(Boolean)
+        .some((val) => String(val).toLowerCase().includes(query))
+    )
     : tickets;
+
+  const hasManyTickets = filteredTickets.length > 5;
+  const isLayoutCustomized =
+    colWidths.id !== DEFAULT_COL_WIDTHS.id ||
+    colWidths.client !== DEFAULT_COL_WIDTHS.client ||
+    colWidths.description !== DEFAULT_COL_WIDTHS.description ||
+    colWidths.priority !== DEFAULT_COL_WIDTHS.priority ||
+    colWidths.status !== DEFAULT_COL_WIDTHS.status ||
+    (hasManyTickets && tableHeight !== DEFAULT_TABLE_HEIGHT) ||
+    detailWidth !== DEFAULT_DETAIL_WIDTH;
+
+  const resetLayout = () => {
+    setColWidths(DEFAULT_COL_WIDTHS);
+    setTableHeight(DEFAULT_TABLE_HEIGHT);
+    setDetailWidth(DEFAULT_DETAIL_WIDTH);
+  };
 
   const activeTicket =
     selectedIndex !== null && filteredTickets[selectedIndex]
@@ -532,8 +663,30 @@ export const MultiTicketTable = ({ tickets }) => {
     return tm && tm !== "00:00:00" ? `${formattedDate}${formattedDate ? ", " : ""}${tm}` : formattedDate || "—";
   };
 
+  const minTableWidth =
+    colWidths.id +
+    colWidths.client +
+    (colWidths.description !== null ? colWidths.description : 240) +
+    colWidths.priority +
+    colWidths.status;
+
+  const columns = [
+    { key: "id", label: "Ticket ID", width: colWidths.id, minWidth: 85 },
+    { key: "client", label: "Client", width: colWidths.client, minWidth: 85 },
+    { key: "description", label: "Description", width: null, minWidth: 160 },
+    { key: "priority", label: "Priority", width: colWidths.priority, minWidth: 120 },
+    { key: "status", label: "Status", width: colWidths.status, minWidth: 110 },
+  ];
+
+  const rowPresets = [
+    { label: "5", height: 252 },
+    { label: "10", height: 458 },
+    { label: "15", height: 664 },
+  ];
+
   return (
     <div
+      ref={containerRef}
       style={{
         marginTop: "10px",
         background: tableBg,
@@ -542,12 +695,12 @@ export const MultiTicketTable = ({ tickets }) => {
         overflow: "hidden",
         boxShadow: isDark ? "0 4px 12px rgba(0, 0, 0, 0.35)" : "0 2px 10px rgba(15, 23, 42, 0.05)",
         display: "flex",
-        flexWrap: "wrap",
+        flexWrap: isNarrow ? "wrap" : "nowrap",
         alignItems: "stretch",
       }}
     >
-      {/* Left Master Pane: Count + Filter + Table */}
-      <div style={{ flex: "1 1 420px", minWidth: 0, display: "flex", flexDirection: "column" }}>
+      {/* Left Master Pane: Count + Filter + Adjustable Table */}
+      <div style={{ flex: "1 1 0%", minWidth: 0, display: "flex", flexDirection: "column" }}>
         <div
           style={{
             display: "flex",
@@ -555,16 +708,79 @@ export const MultiTicketTable = ({ tickets }) => {
             alignItems: "center",
             justifyContent: "space-between",
             gap: "10px",
-            padding: "12px 16px",
+            padding: "10px 14px",
             background: tableBg,
             borderBottom: `1px solid ${tableBorder}`,
           }}
         >
-          <span style={{ fontSize: "14px", fontWeight: 700, color: textColor }}>
-            {filteredTickets.length} ticket{filteredTickets.length === 1 ? "" : "s"}
-            {query ? ` of ${tickets.length}` : ""}
-          </span>
-          <div style={{ position: "relative", minWidth: "200px", flex: "0 1 240px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <span style={{ fontSize: "14px", fontWeight: 700, color: textColor }}>
+              {filteredTickets.length} ticket{filteredTickets.length === 1 ? "" : "s"}
+              {query ? ` of ${tickets.length}` : ""}
+            </span>
+            {filteredTickets.length > 5 && (
+              <div
+                aria-label="Visible rows preset"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "2px",
+                  padding: "2px",
+                  borderRadius: "7px",
+                  background: headerBg,
+                  border: `1px solid ${tableBorder}`,
+                }}
+              >
+                <span style={{ fontSize: "10.5px", color: mutedColor, padding: "0 5px", fontWeight: 600 }}>
+                  Rows
+                </span>
+                {rowPresets.map((preset) => {
+                  const isActive = Math.abs(tableHeight - preset.height) <= 12;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setTableHeight(preset.height)}
+                      title={`Show ~${preset.label} rows`}
+                      style={{
+                        border: "none",
+                        borderRadius: "5px",
+                        padding: "2px 7px",
+                        fontSize: "11px",
+                        fontWeight: isActive ? 700 : 500,
+                        cursor: "pointer",
+                        background: isActive ? accentColor : "transparent",
+                        color: isActive ? "#ffffff" : mutedColor,
+                        transition: "all 0.12s ease",
+                      }}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {isLayoutCustomized && (
+              <button
+                type="button"
+                onClick={resetLayout}
+                title="Reset column widths, height, and panel width"
+                style={{
+                  border: `1px solid ${tableBorder}`,
+                  background: headerBg,
+                  color: mutedColor,
+                  borderRadius: "6px",
+                  padding: "2px 8px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+          <div style={{ position: "relative", minWidth: "180px", flex: "0 1 220px" }}>
             <span
               aria-hidden="true"
               style={{
@@ -603,10 +819,18 @@ export const MultiTicketTable = ({ tickets }) => {
           </div>
         </div>
 
-        <div style={{ overflowX: "auto" }}>
+        <div
+          style={{
+            overflowX: "auto",
+            overflowY: hasManyTickets ? "auto" : "visible",
+            maxHeight: hasManyTickets ? `${tableHeight}px` : "none",
+          }}
+        >
           <table
             style={{
               width: "100%",
+              minWidth: `${minTableWidth}px`,
+              tableLayout: "fixed",
               fontSize: "12.5px",
               borderCollapse: "collapse",
               color: textColor,
@@ -614,12 +838,70 @@ export const MultiTicketTable = ({ tickets }) => {
             }}
           >
             <thead>
-              <tr style={{ background: headerBg, textAlign: "left", color: mutedColor, borderBottom: `1px solid ${tableBorder}` }}>
-                <th style={{ padding: "9px 12px", fontWeight: 600 }}>Ticket ID</th>
-                <th style={{ padding: "9px 12px", fontWeight: 600 }}>Client</th>
-                <th style={{ padding: "9px 12px", fontWeight: 600 }}>Description</th>
-                <th style={{ padding: "9px 12px", fontWeight: 600 }}>Priority</th>
-                <th style={{ padding: "9px 12px", fontWeight: 600 }}>Status</th>
+              <tr style={{ background: headerBg, textAlign: "left", color: mutedColor }}>
+                {columns.map((col, colIdx) => {
+                  const isResizingThis = activeResize === `col-${col.key}`;
+                  return (
+                    <th
+                      key={col.key}
+                      ref={(el) => {
+                        thRefs.current[col.key] = el;
+                      }}
+                      style={{
+                        padding: "9px 12px",
+                        fontWeight: 600,
+                        position: "sticky",
+                        top: 0,
+                        zIndex: 1,
+                        background: headerBg,
+                        boxShadow: `inset 0 -1px 0 ${tableBorder}`,
+                        width: col.width ? `${col.width}px` : "auto",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        userSelect: "none",
+                      }}
+                    >
+                      {col.label}
+                      <span
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={`Resize ${col.label} column`}
+                        title="Drag to resize column (double-click to reset)"
+                        onMouseDown={(e) => handleColResizeStart(col.key, col.minWidth, e)}
+                        onDoubleClick={() =>
+                          setColWidths((prev) => ({ ...prev, [col.key]: DEFAULT_COL_WIDTHS[col.key] }))
+                        }
+                        style={{
+                          position: "absolute",
+                          top: 0,
+                          right: 0,
+                          width: "8px",
+                          height: "100%",
+                          cursor: "col-resize",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          zIndex: 2,
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: "2px",
+                            height: "55%",
+                            borderRadius: "1px",
+                            background: isResizingThis
+                              ? handleHoverColor
+                              : colIdx < columns.length - 1
+                                ? tableBorder
+                                : "transparent",
+                            transition: "background 0.12s ease",
+                          }}
+                        />
+                      </span>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -650,7 +932,16 @@ export const MultiTicketTable = ({ tickets }) => {
                         transition: "background 0.12s ease",
                       }}
                     >
-                      <td style={{ padding: "10px 12px", fontWeight: 700, whiteSpace: "nowrap" }}>
+                      <td
+                        style={{
+                          padding: "10px 12px",
+                          fontWeight: 700,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                        title={String(ticketId)}
+                      >
                         <span
                           style={{
                             color: accentColor,
@@ -661,12 +952,22 @@ export const MultiTicketTable = ({ tickets }) => {
                           {ticketId}
                         </span>
                       </td>
-                      <td style={{ padding: "10px 12px", color: textColor }}>{client}</td>
                       <td
                         style={{
                           padding: "10px 12px",
                           color: textColor,
-                          maxWidth: "240px",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                        title={String(client)}
+                      >
+                        {client}
+                      </td>
+                      <td
+                        style={{
+                          padding: "10px 12px",
+                          color: textColor,
                           overflow: "hidden",
                           textOverflow: "ellipsis",
                           whiteSpace: "nowrap",
@@ -675,10 +976,24 @@ export const MultiTicketTable = ({ tickets }) => {
                       >
                         {String(desc)}
                       </td>
-                      <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>
+                      <td
+                        style={{
+                          padding: "10px 12px",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
                         {priority ? renderPriorityBadge(priority, isDark) : "—"}
                       </td>
-                      <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>
+                      <td
+                        style={{
+                          padding: "10px 12px",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
                         {status ? renderStatusBadge(status, isDark) : "—"}
                       </td>
                     </tr>
@@ -688,21 +1003,92 @@ export const MultiTicketTable = ({ tickets }) => {
             </tbody>
           </table>
         </div>
+
+        {/* Bottom Vertical Resize Bar (only when > 5 tickets) */}
+        {hasManyTickets && (
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize ticket table height"
+            title="Drag up or down to resize table height (double-click to reset)"
+            onMouseDown={handleHeightResizeStart}
+            onDoubleClick={() => setTableHeight(DEFAULT_TABLE_HEIGHT)}
+            style={{
+              height: "10px",
+              cursor: "ns-resize",
+              background: headerBg,
+              borderTop: `1px solid ${tableBorder}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              marginTop: "auto",
+              flexShrink: 0,
+            }}
+          >
+            <span
+              style={{
+                width: "36px",
+                height: "3px",
+                borderRadius: "999px",
+                background: activeResize === "height" ? handleHoverColor : mutedColor,
+                opacity: activeResize === "height" ? 1 : 0.45,
+                transition: "background 0.12s ease, opacity 0.12s ease",
+              }}
+            />
+          </div>
+        )}
       </div>
+
+      {/* Resizable Split Divider (Desktop / Side-by-Side) */}
+      {activeTicket && !isNarrow && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize details panel width"
+          title="Drag left or right to resize details panel (double-click to reset)"
+          onMouseDown={handleDetailResizeStart}
+          onDoubleClick={() => setDetailWidth(DEFAULT_DETAIL_WIDTH)}
+          style={{
+            width: "7px",
+            cursor: "ew-resize",
+            background: headerBg,
+            borderLeft: `1px solid ${tableBorder}`,
+            borderRight: `1px solid ${tableBorder}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              width: "3px",
+              height: "32px",
+              borderRadius: "999px",
+              background: activeResize === "detail" ? handleHoverColor : mutedColor,
+              opacity: activeResize === "detail" ? 1 : 0.45,
+              transition: "background 0.12s ease, opacity 0.12s ease",
+            }}
+          />
+        </div>
+      )}
 
       {/* Right Detail Pane */}
       {activeTicket && (
         <aside
           aria-label={`Details for ${activeTicketId}`}
           style={{
-            flex: "0 1 290px",
-            minWidth: "250px",
-            borderLeft: `1px solid ${tableBorder}`,
+            flex: isNarrow ? "1 1 100%" : "0 0 auto",
+            width: isNarrow ? "100%" : `${detailWidth}px`,
+            maxHeight: isNarrow ? "320px" : `${tableHeight + 62}px`,
+            overflowY: "auto",
+            borderTop: isNarrow ? `1px solid ${tableBorder}` : "none",
             background: tableBg,
             padding: "14px 18px",
             display: "flex",
             flexDirection: "column",
             gap: "10px",
+            boxSizing: "border-box",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>

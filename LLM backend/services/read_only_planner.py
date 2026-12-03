@@ -1,4 +1,4 @@
-﻿"""Bounded, read-only execution of semantic plans over caller-scoped AMS evidence."""
+"""Bounded, read-only execution of semantic plans over caller-scoped AMS evidence."""
 import asyncio
 import html
 import json

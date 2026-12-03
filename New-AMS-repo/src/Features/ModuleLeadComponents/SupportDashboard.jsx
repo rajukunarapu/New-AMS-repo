@@ -91,7 +91,7 @@ export default function SupportDashboard({
       </div>
 
       {/* Info Hint Banner */}
-      <div className="cons-info-banner">
+      {/* <div className="cons-info-banner">
         <div className="cons-info-banner-left">
           <span className="cons-info-icon">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -103,7 +103,7 @@ export default function SupportDashboard({
           <span>Click any figure, ageing bucket, module or timeline entry to open the tickets behind it.</span>
         </div>
         <div className="cons-info-keybadge">⌘ K</div>
-      </div>
+      </div> */}
 
       {/* Section Header */}
       {/* <div className="cons-section-header">

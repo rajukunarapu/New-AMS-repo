@@ -243,11 +243,11 @@
 }
 
 .lp-welcome-badge {
-  font-size: 11px;
+  font-size: 15px;
   font-weight: 800;
   letter-spacing: 2px;
   color: #059669;
-  text-transform: uppercase;
+  text-transform: Capitalize;
   margin-bottom: 4px;
   display: inline-block;
 }

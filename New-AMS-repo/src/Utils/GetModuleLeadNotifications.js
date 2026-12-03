@@ -1,4 +1,5 @@
 import { getNotifications } from "../Services/GetNotifications";
+import { getAllowedModulesForUser } from "./GetConsultantTickets";
 
 const parseReportedDateTs = (dateStr) => {
   if (!dateStr) return 0;
@@ -20,14 +21,7 @@ const parseReportedDateTs = (dateStr) => {
  * against `assignedGroup` on each record.
  */
 export async function getModuleLeadNotifications(userModule) {
-  const targetModule = (
-    userModule ||
-    localStorage.getItem("userModule") ||
-    localStorage.getItem("module") ||
-    ""
-  )
-    .trim()
-    .toLowerCase();
+  const allowedModules = getAllowedModulesForUser(userModule);
 
   const response = await getNotifications();
   const rawList = Array.isArray(response?.data)
@@ -36,7 +30,7 @@ export async function getModuleLeadNotifications(userModule) {
     ? response.data.data
     : [];
 
-  if (!targetModule) {
+  if (allowedModules.size === 0) {
     return [];
   }
 
@@ -44,7 +38,7 @@ export async function getModuleLeadNotifications(userModule) {
     const recordGroup = String(item?.assignedGroup || "")
       .trim()
       .toLowerCase();
-    return recordGroup === targetModule;
+    return allowedModules.has(recordGroup);
   });
 }
 

@@ -1,5 +1,6 @@
 import { DraftMessage } from "./AMSTicketDraft";
 import DraftSimilarTickets from "./DraftSimilarTickets";
+import ThinkingStepper from "./ThinkingStepper";
 import React, { useState, useRef, useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import "../../Styles/NeoAIFullPage.css";
@@ -32,7 +33,7 @@ const NeoAIFullPage = ({ roleName }) => {
       : "CONSULTANT");
 
   const [query, setQuery] = useState("");
-  const { messages, isThinking, isCreatingTicket, askNeoAI, resetChat, loadConversation, defaultSuggestions } = useNeoAI();
+  const { messages, isThinking, thinkingFlow, askNeoAI, resetChat, loadConversation, defaultSuggestions } = useNeoAI();
 
   // ── History management state ──
   const [historySessions, setHistorySessions] = useState(() => {
@@ -306,10 +307,7 @@ const NeoAIFullPage = ({ roleName }) => {
               {isThinking && (
                 <div className="neoai-bot-response-wrap thinking">
                   <span className="neoai-bubble-sender-lbl bot">NEOAI</span>
-                  <div className="neoai-bot-card thinking-card">
-                    <CircularProgress size={14} color="inherit" thickness={5} />
-                    <span>{isCreatingTicket ? "Creating Ticket…" : "Searching relevant documents and records..."}</span>
-                  </div>
+                  <ThinkingStepper key={thinkingFlow} flow={thinkingFlow} />
                 </div>
               )}
 

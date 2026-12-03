@@ -37,6 +37,7 @@ export const NeoAIProvider = ({ children }) => {
   const busyRef = useRef(false);
   const sessionRef = useRef(crypto.randomUUID());
   const [isThinking, setIsThinking] = useState(false);
+  const [thinkingFlow, setThinkingFlow] = useState("search_tickets");
   const [activeTicketDraft, setActiveTicketDraft] = useState(null);
   const [draftMessageId, setDraftMessageId] = useState(() => messages.findLast(isDraftView)?.id ?? null);
   const [isCreatingTicket, setIsCreatingTicket] = useState(false);
@@ -125,6 +126,24 @@ export const NeoAIProvider = ({ children }) => {
       }
     }
   };
+
+  const updateDraftFields = useCallback((updates) => {
+    if (!activeTicketDraft || !updates || typeof updates !== "object") return false;
+    const updated = {
+      ...activeTicketDraft,
+      ...updates,
+    };
+    const hasClient = Boolean(String(updated.clientName || "").trim());
+    const hasDesc = Boolean(String(updated.descriptionofTicket || "").trim());
+    const pending = !hasClient ? "clientName" : !hasDesc ? "descriptionofTicket" : null;
+    updated._pending_field = pending;
+    updated._awaiting_confirmation = !pending;
+    setActiveTicketDraft(updated);
+    setMessages((previous) => previous.map((message) => (
+      message.id === draftMessageId ? { ...message, ticketDraft: updated } : message
+    )));
+    return true;
+  }, [activeTicketDraft, draftMessageId]);
  
   // Keep localStorage updated with chat turns (strip heavy screenshot data URLs to protect storage quota)
   useEffect(() => {
@@ -169,9 +188,26 @@ export const NeoAIProvider = ({ children }) => {
     };
  
     setMessages((prev) => [...prev, userMsg]);
-    setIsThinking(true);
     const confirmation = cleanUserText.toLowerCase().replace(/[.!]+$/, "").trimEnd();
-    setIsCreatingTicket(Boolean(!draftAction && activeTicketDraft?._awaiting_confirmation && confirmationReplies.has(confirmation)));
+    const submittingDraft = Boolean(!draftAction && activeTicketDraft?._awaiting_confirmation && confirmationReplies.has(confirmation));
+    const isGreeting = /^(hi|hello|hey|thanks|thank you|ok|okay|good morning|good afternoon|good evening|bye)[!.?]*$/i.test(cleanUserText);
+    const isQueryPhrase = /\b(show|list|find|get|fetch|count|how many|summarize|summary|compare|last\s+\d+|top\s+\d+|which\s+tickets)\b/i.test(cleanUserText);
+    const isCreateIntent = Boolean(attachedFile) || (
+      !isQueryPhrase &&
+      /\b(create|raise|log|open|report)\b.*\bticket\b|\b(error|dump|crash|not working|missing|failing|issue|bug)\b/i.test(cleanUserText)
+    );
+    const resolvedFlow = submittingDraft
+      ? "submit_ticket"
+      : (draftAction === "search" || /\bsimilar\b/i.test(cleanUserText))
+        ? "similar_tickets"
+        : isCreateIntent
+          ? "create_draft"
+          : isGreeting
+            ? "greeting"
+            : "search_tickets";
+    setThinkingFlow(resolvedFlow);
+    setIsThinking(true);
+    setIsCreatingTicket(submittingDraft);
  
     try {
       const userEmailStored = localStorage.getItem("userEmail") || localStorage.getItem("email") || localStorage.getItem("neo_email");
@@ -299,9 +335,11 @@ export const NeoAIProvider = ({ children }) => {
         activeTicketDraft,
         draftMessageId,
         changeDraftScreenshot,
+        updateDraftFields,
         isReadingDraftScreenshot,
         isCreatingTicket,
         isThinking,
+        thinkingFlow,
         activeTrace,
         askNeoAI,
         resetChat,

@@ -1,5 +1,6 @@
 import { DraftMessage } from "./AMSTicketDraft";
 import DraftSimilarTickets from "./DraftSimilarTickets";
+import ThinkingStepper from "./ThinkingStepper";
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import "../../Styles/NeoAIChatWidget.css";
@@ -62,7 +63,7 @@ const NeoAIChatWidget = ({
   const [attachedFile, setAttachedFile] = useState(null);
   const fileInputRef = useRef(null);
 
-  const { messages, isThinking, isCreatingTicket, askNeoAI, resetChat, defaultSuggestions } = useNeoAI();
+  const { messages, isThinking, thinkingFlow, askNeoAI, resetChat, defaultSuggestions } = useNeoAI();
 
   // Email form state
   const [emailForm, setEmailForm] = useState({
@@ -440,9 +441,8 @@ const NeoAIChatWidget = ({
                     ))}
 
                     {isThinking && (
-                      <div className="neoai-message-bubble bot thinking">
-                        <CircularProgress size={12} color="inherit" thickness={5} />
-                        <span>{isCreatingTicket ? "Creating Ticket…" : "Searching grounded knowledge & SLA monitors..."}</span>
+                      <div className="neoai-message-bubble bot thinking" style={{ width: "100%", padding: 0, background: "transparent", boxShadow: "none" }}>
+                        <ThinkingStepper key={thinkingFlow} flow={thinkingFlow} compact />
                       </div>
                     )}
                     <div ref={chatEndRef} />

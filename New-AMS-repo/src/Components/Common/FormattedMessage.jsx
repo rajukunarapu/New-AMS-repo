@@ -464,11 +464,11 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
 };
 
 /**
- * Multi Ticket Table with interactive expansion & quick filter
+ * Multi Ticket Table with split-pane master-detail view & quick filter
  */
 export const MultiTicketTable = ({ tickets }) => {
   const isDark = useIsDark();
-  const [expandedIndex, setExpandedIndex] = useState(null);
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const [filterText, setFilterText] = useState("");
 
   if (!tickets || !Array.isArray(tickets) || tickets.length === 0) return null;
@@ -480,6 +480,7 @@ export const MultiTicketTable = ({ tickets }) => {
   const tableBorder = isDark ? "#334155" : "#e2e8f0";
   const rowBorder = isDark ? "#1e293b" : "#e2e8f0";
   const accentColor = isDark ? "#34d399" : "#047857";
+  const selectedRowBg = isDark ? "rgba(16, 185, 129, 0.16)" : "#ecfdf5";
 
   const query = filterText.trim().toLowerCase();
   const filteredTickets = query
@@ -491,15 +492,44 @@ export const MultiTicketTable = ({ tickets }) => {
           getFieldValue(row, ["priority"]),
           getFieldValue(row, ["ticketStatus", "status"]),
           getFieldValue(row, ["assigntogroup", "group", "module"]),
-          getFieldValue(row, ["descriptionofTicket", "description"]),
+          getFieldValue(row, ["descriptionofTicket", "description", "name"]),
         ]
           .filter(Boolean)
           .some((val) => String(val).toLowerCase().includes(query))
       )
     : tickets;
 
-  const toggleExpand = (idx) => {
-    setExpandedIndex(expandedIndex === idx ? null : idx);
+  const activeTicket =
+    selectedIndex !== null && filteredTickets[selectedIndex]
+      ? filteredTickets[selectedIndex]
+      : null;
+
+  const activeTicketId = activeTicket
+    ? getFieldValue(activeTicket, ["ticketNo", "ticketId", "txnId", "id"]) || `T-${selectedIndex + 1}`
+    : "";
+  const activeDescription = activeTicket
+    ? getFieldValue(activeTicket, ["descriptionofTicket", "description", "name"])
+    : "";
+  const activeRemarks = activeTicket
+    ? getFieldValue(activeTicket, ["remarks", "resolution", "solution"])
+    : "";
+  const activeScreenshot = activeTicket
+    ? getFieldValue(activeTicket, ["screenshort", "attachment"])
+    : "";
+
+  const formatReported = (row) => {
+    const dt = getFieldValue(row, ["reportedon", "createddate"]);
+    const tm = getFieldValue(row, ["reportedontime"]);
+    if (!dt && !tm) return "—";
+    const datePart = dt ? String(dt).split("T")[0] : "";
+    let formattedDate = datePart;
+    if (datePart) {
+      const parsed = new Date(`${datePart}T00:00:00`);
+      if (!Number.isNaN(parsed.getTime())) {
+        formattedDate = parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+      }
+    }
+    return tm && tm !== "00:00:00" ? `${formattedDate}${formattedDate ? ", " : ""}${tm}` : formattedDate || "—";
   };
 
   return (
@@ -511,129 +541,226 @@ export const MultiTicketTable = ({ tickets }) => {
         borderRadius: "14px",
         overflow: "hidden",
         boxShadow: isDark ? "0 4px 12px rgba(0, 0, 0, 0.35)" : "0 2px 10px rgba(15, 23, 42, 0.05)",
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "stretch",
       }}
     >
-      {/* Top Toolbar */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "8px",
-          padding: "10px 14px",
-          background: headerBg,
-          borderBottom: `1px solid ${tableBorder}`,
-        }}
-      >
-        <span style={{ fontSize: "12px", fontWeight: 600, color: textColor }}>
-          Showing {filteredTickets.length} of {tickets.length} ticket{tickets.length === 1 ? "" : "s"}
-        </span>
-        {tickets.length > 3 && (
-          <input
-            type="text"
-            value={filterText}
-            onChange={(e) => {
-              setFilterText(e.target.value);
-              setExpandedIndex(null);
-            }}
-            placeholder="Filter by ID, client, status, group..."
-            aria-label="Filter tickets"
-            style={{
-              padding: "5px 10px",
-              fontSize: "12px",
-              borderRadius: "8px",
-              border: `1px solid ${tableBorder}`,
-              background: tableBg,
-              color: textColor,
-              minWidth: "210px",
-              outline: "none",
-            }}
-          />
-        )}
-      </div>
-
-      <div style={{ overflowX: "auto" }}>
-        <table
+      {/* Left Master Pane: Count + Filter + Table */}
+      <div style={{ flex: "1 1 420px", minWidth: 0, display: "flex", flexDirection: "column" }}>
+        <div
           style={{
-            width: "100%",
-            fontSize: "12px",
-            borderCollapse: "collapse",
-            color: textColor,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            padding: "12px 16px",
             background: tableBg,
+            borderBottom: `1px solid ${tableBorder}`,
           }}
         >
-          <thead>
-            <tr style={{ background: headerBg, textAlign: "left", color: mutedColor, borderBottom: `1px solid ${tableBorder}` }}>
-              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Ticket ID</th>
-              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Client</th>
-              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Type</th>
-              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Priority</th>
-              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Status</th>
-              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Group</th>
-              <th style={{ padding: "8px 10px", textAlign: "center", fontWeight: 600 }}>Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredTickets.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ padding: "14px", textAlign: "center", color: mutedColor }}>
-                  No tickets match "{filterText}".
-                </td>
-              </tr>
-            ) : (
-              filteredTickets.map((row, idx) => {
-                const ticketId = getFieldValue(row, ["ticketNo", "ticketId", "txnId", "id"]) || `T-${idx + 1}`;
-                const client = getFieldValue(row, ["clientName", "client"]) || "—";
-                const type = getFieldValue(row, ["typeofticket", "typeOfTicket", "type", "ticketType", "ticket_type", "category", "ticketCategory", "issueType"]) || "—";
-                const priority = getFieldValue(row, ["priority"]);
-                const status = getFieldValue(row, ["ticketStatus", "status"]);
-                const group = getFieldValue(row, ["assigntogroup", "group", "module"]) || "—";
-                const isExpanded = expandedIndex === idx;
+          <span style={{ fontSize: "14px", fontWeight: 700, color: textColor }}>
+            {filteredTickets.length} ticket{filteredTickets.length === 1 ? "" : "s"}
+            {query ? ` of ${tickets.length}` : ""}
+          </span>
+          <div style={{ position: "relative", minWidth: "200px", flex: "0 1 240px" }}>
+            <span
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                left: "10px",
+                top: "50%",
+                transform: "translateY(-50%)",
+                color: mutedColor,
+                fontSize: "13px",
+                pointerEvents: "none",
+              }}
+            >
+              🔍
+            </span>
+            <input
+              type="text"
+              value={filterText}
+              onChange={(e) => {
+                setFilterText(e.target.value);
+                setSelectedIndex(0);
+              }}
+              placeholder="Filter tickets"
+              aria-label="Filter tickets"
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                padding: "6px 10px 6px 30px",
+                fontSize: "12.5px",
+                borderRadius: "8px",
+                border: `1px solid ${tableBorder}`,
+                background: headerBg,
+                color: textColor,
+                outline: "none",
+              }}
+            />
+          </div>
+        </div>
 
-                return (
-                  <React.Fragment key={ticketId + idx}>
-                    <tr style={{ borderBottom: `1px solid ${rowBorder}`, background: isExpanded ? headerBg : tableBg, color: textColor }}>
-                      <td style={{ padding: "8px 10px", fontWeight: 700, color: textColor }}>{ticketId}</td>
-                      <td style={{ padding: "8px 10px", color: textColor }}>{client}</td>
-                      <td style={{ padding: "8px 10px", color: textColor }}>{type}</td>
-                      <td style={{ padding: "8px 10px", color: textColor }}>{priority ? renderPriorityBadge(priority, isDark) : "—"}</td>
-                      <td style={{ padding: "8px 10px", color: textColor }}>{status ? renderStatusBadge(status, isDark) : "—"}</td>
-                      <td style={{ padding: "8px 10px", color: textColor }}>{group}</td>
-                      <td style={{ padding: "8px 10px", textAlign: "center" }}>
-                        <button
-                          type="button"
-                          onClick={() => toggleExpand(idx)}
+        <div style={{ overflowX: "auto" }}>
+          <table
+            style={{
+              width: "100%",
+              fontSize: "12.5px",
+              borderCollapse: "collapse",
+              color: textColor,
+              background: tableBg,
+            }}
+          >
+            <thead>
+              <tr style={{ background: headerBg, textAlign: "left", color: mutedColor, borderBottom: `1px solid ${tableBorder}` }}>
+                <th style={{ padding: "9px 12px", fontWeight: 600 }}>Ticket ID</th>
+                <th style={{ padding: "9px 12px", fontWeight: 600 }}>Client</th>
+                <th style={{ padding: "9px 12px", fontWeight: 600 }}>Description</th>
+                <th style={{ padding: "9px 12px", fontWeight: 600 }}>Priority</th>
+                <th style={{ padding: "9px 12px", fontWeight: 600 }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredTickets.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ padding: "16px", textAlign: "center", color: mutedColor }}>
+                    No tickets match "{filterText}".
+                  </td>
+                </tr>
+              ) : (
+                filteredTickets.map((row, idx) => {
+                  const ticketId = getFieldValue(row, ["ticketNo", "ticketId", "txnId", "id"]) || `T-${idx + 1}`;
+                  const client = getFieldValue(row, ["clientName", "client"]) || "—";
+                  const desc = getFieldValue(row, ["descriptionofTicket", "description", "name"]) || "—";
+                  const priority = getFieldValue(row, ["priority"]);
+                  const status = getFieldValue(row, ["ticketStatus", "status"]);
+                  const isSelected = selectedIndex === idx;
+
+                  return (
+                    <tr
+                      key={ticketId + idx}
+                      onClick={() => setSelectedIndex(idx)}
+                      style={{
+                        cursor: "pointer",
+                        borderBottom: `1px solid ${rowBorder}`,
+                        background: isSelected ? selectedRowBg : tableBg,
+                        color: textColor,
+                        transition: "background 0.12s ease",
+                      }}
+                    >
+                      <td style={{ padding: "10px 12px", fontWeight: 700, whiteSpace: "nowrap" }}>
+                        <span
                           style={{
-                            background: isExpanded ? accentColor : "transparent",
-                            color: isExpanded ? "#ffffff" : accentColor,
-                            border: `1px solid ${accentColor}`,
-                            borderRadius: "7px",
-                            padding: "4px 10px",
-                            fontSize: "11px",
-                            cursor: "pointer",
-                            fontWeight: 600,
-                            transition: "all 0.15s ease",
+                            color: accentColor,
+                            textDecoration: "underline",
+                            textUnderlineOffset: "3px",
                           }}
                         >
-                          {isExpanded ? "Hide ▲" : "View ▼"}
-                        </button>
+                          {ticketId}
+                        </span>
+                      </td>
+                      <td style={{ padding: "10px 12px", color: textColor }}>{client}</td>
+                      <td
+                        style={{
+                          padding: "10px 12px",
+                          color: textColor,
+                          maxWidth: "240px",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                        title={String(desc)}
+                      >
+                        {String(desc)}
+                      </td>
+                      <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>
+                        {priority ? renderPriorityBadge(priority, isDark) : "—"}
+                      </td>
+                      <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>
+                        {status ? renderStatusBadge(status, isDark) : "—"}
                       </td>
                     </tr>
-                    {isExpanded && (
-                      <tr>
-                        <td colSpan={7} style={{ padding: "10px 12px", background: headerBg }}>
-                          <SingleTicketCard ticket={row} title={`Ticket ${ticketId}`} />
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      {/* Right Detail Pane */}
+      {activeTicket && (
+        <aside
+          aria-label={`Details for ${activeTicketId}`}
+          style={{
+            flex: "0 1 290px",
+            minWidth: "250px",
+            borderLeft: `1px solid ${tableBorder}`,
+            background: tableBg,
+            padding: "14px 18px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <strong style={{ fontSize: "15px", color: textColor }}>{activeTicketId}</strong>
+            <button
+              type="button"
+              onClick={() => setSelectedIndex(null)}
+              aria-label="Close ticket details"
+              style={{
+                background: "transparent",
+                border: "none",
+                color: mutedColor,
+                fontSize: "18px",
+                lineHeight: 1,
+                cursor: "pointer",
+                padding: "2px 6px",
+                borderRadius: "6px",
+              }}
+            >
+              ×
+            </button>
+          </div>
+
+          <div style={{ fontSize: "13.5px", fontWeight: 700, color: textColor, lineHeight: "1.4", paddingBottom: "10px", borderBottom: `1px solid ${tableBorder}` }}>
+            {activeDescription || "No description recorded"}
+          </div>
+
+          <dl style={{ margin: 0, display: "grid", gap: "8px", fontSize: "12.5px" }}>
+            {[
+              ["Client", getFieldValue(activeTicket, ["clientName", "client"]) || "—"],
+              ["Type", getFieldValue(activeTicket, ["typeofticket", "typeOfTicket", "type", "ticketType"]) || "—"],
+              ["Assigned group", getFieldValue(activeTicket, ["assigntogroup", "group", "module"]) || "—"],
+              ["Reported by", getFieldValue(activeTicket, ["reportedby", "createdname"]) || "—"],
+              ["Reported", formatReported(activeTicket)],
+              ["AMS instance", getFieldValue(activeTicket, ["ams"]) || "AMS"],
+            ].map(([label, value]) => (
+              <div key={label} style={{ display: "grid", gridTemplateColumns: "105px minmax(0, 1fr)", gap: "8px", alignItems: "start" }}>
+                <dt style={{ color: mutedColor, fontWeight: 500 }}>{label}</dt>
+                <dd style={{ margin: 0, color: textColor, fontWeight: 600, wordBreak: "break-word" }}>{String(value)}</dd>
+              </div>
+            ))}
+          </dl>
+
+          {activeRemarks && (
+            <div style={{ marginTop: "4px", padding: "8px 10px", background: headerBg, border: `1px solid ${tableBorder}`, borderRadius: "8px", fontSize: "12px" }}>
+              <div style={{ color: mutedColor, fontWeight: 500, marginBottom: "2px" }}>Remarks / Resolution</div>
+              <div style={{ color: textColor, wordBreak: "break-word" }}>{String(activeRemarks)}</div>
+            </div>
+          )}
+
+          {activeScreenshot && String(activeScreenshot).includes("data:image/") && (
+            <div>
+              <div style={{ color: mutedColor, fontSize: "12px", fontWeight: 500, marginBottom: "4px" }}>Screenshot</div>
+              <ImageThumbnail src={String(activeScreenshot)} alt={`Screenshot for ${activeTicketId}`} />
+            </div>
+          )}
+        </aside>
+      )}
     </div>
   );
 };

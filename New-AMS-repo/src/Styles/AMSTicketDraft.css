@@ -1,4 +1,4 @@
-﻿.neoai-ams-draft {
+.neoai-ams-draft {
   container-type: inline-size;
   min-width: 0;
   max-width: 100%;
@@ -52,6 +52,44 @@
   padding: 3px 10px;
   font-size: 11.5px;
   font-weight: 700;
+}
+
+.neoai-draft-editing-pill {
+  background: #dbeafe;
+  color: #1d4ed8;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.neoai-draft-input,
+.neoai-draft-textarea,
+.neoai-draft-select {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #0f172a;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 6px 10px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.neoai-draft-textarea {
+  resize: vertical;
+  min-height: 54px;
+}
+
+.neoai-draft-input:focus,
+.neoai-draft-textarea:focus,
+.neoai-draft-select:focus {
+  border-color: #047857;
+  box-shadow: 0 0 0 2px rgba(4, 120, 87, 0.15);
 }
 
 .neoai-draft-description {

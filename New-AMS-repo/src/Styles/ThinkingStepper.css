@@ -1,0 +1,124 @@
+.neoai-thinking-stepper {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 14px 18px 12px;
+  width: 100%;
+  box-sizing: border-box;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.neoai-thinking-stepper.compact {
+  padding: 10px 12px;
+}
+
+.neoai-stepper-track {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 0;
+}
+
+.neoai-stepper-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  min-width: 0;
+}
+
+.neoai-stepper-node-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  position: relative;
+  justify-content: center;
+}
+
+.neoai-stepper-line {
+  flex: 1;
+  height: 2px;
+  background: #cbd5e1;
+  transition: background-color 0.25s ease;
+}
+
+.neoai-stepper-line.active {
+  background: #047857;
+}
+
+.neoai-stepper-circle {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1.5px solid #94a3b8;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.25s ease;
+}
+
+.neoai-thinking-stepper.compact .neoai-stepper-circle {
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+
+.neoai-stepper-circle.done {
+  border-color: #15803d;
+  background: #15803d;
+  color: #ffffff;
+}
+
+.neoai-stepper-circle.active {
+  border-color: #0f172a;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.neoai-stepper-label {
+  margin-top: 6px;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+  line-height: 1.25;
+}
+
+.neoai-thinking-stepper.compact .neoai-stepper-label {
+  font-size: 10.5px;
+}
+
+.neoai-stepper-label.done {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.neoai-stepper-label.active {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.neoai-stepper-detail {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: #334155;
+  line-height: 1.4;
+}
+
+.neoai-thinking-stepper.compact .neoai-stepper-detail {
+  margin-top: 8px;
+  font-size: 11.5px;
+}
+
+.neoai-stepper-greeting {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #475569;
+}

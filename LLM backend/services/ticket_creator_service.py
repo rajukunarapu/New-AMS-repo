@@ -943,14 +943,28 @@ async def finalize_draft_fields(
         if not res.get("reportedby") or res.get("reportedby") == "user@neovatic.com":
             res["reportedby"] = user_email.strip()
 
-    # Auto-classify group using Module_Router if description exists but group is not specified
-    if not res.get("assigntogroup") and res.get("descriptionofTicket"):
+    # Auto-classify group using Module_Router if group is missing or description changed for auto-routed group
+    current_desc = str(res.get("descriptionofTicket") or "").strip()
+    routed_desc = str(res.get("_routed_description") or "").strip()
+    should_reroute = (
+        not res.get("assigntogroup")
+        or (
+            res.get("_assigntogroup_source") != "manual"
+            and routed_desc
+            and current_desc != routed_desc
+        )
+    )
+    if should_reroute and current_desc:
         try:
-            auto_group = await assign_group(res["descriptionofTicket"])
+            auto_group = await assign_group(current_desc)
             if auto_group:
                 res["assigntogroup"] = auto_group
+                res["_assigntogroup_source"] = "auto"
+                res["_routed_description"] = current_desc
         except Exception:
             pass
+    elif res.get("assigntogroup") and current_desc and not routed_desc:
+        res["_routed_description"] = current_desc
 
     return res
 

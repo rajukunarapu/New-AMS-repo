@@ -1,0 +1,251 @@
+﻿.neoai-ams-draft {
+  container-type: inline-size;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 18px 22px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  color: #0f172a;
+}
+
+.neoai-draft-header,
+.neoai-draft-footer-actions,
+.neoai-draft-footer-right,
+.neoai-draft-attachment,
+.neoai-draft-attachment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.neoai-draft-header {
+  justify-content: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.neoai-draft-footer-actions {
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.neoai-draft-header h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.neoai-draft-screenshot h4,
+.neoai-draft-screenshot p {
+  margin: 0;
+}
+
+.neoai-draft-ready {
+  background: #dcfce7;
+  color: #15803d;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.neoai-draft-description {
+  margin: 0 0 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.neoai-draft-description dt {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.neoai-draft-description dd {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.neoai-draft-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 24px;
+  margin: 0;
+}
+
+.neoai-draft-field-row {
+  display: grid;
+  grid-template-columns: minmax(98px, 0.9fr) minmax(0, 1.3fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.neoai-draft-field-row dt {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: #64748b;
+  padding-top: 2px;
+}
+
+.neoai-draft-field-value {
+  min-width: 0;
+}
+
+.neoai-draft-field-value dd {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #0f172a;
+  white-space: pre-wrap;
+}
+
+.neoai-draft-priority-pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 7px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.neoai-draft-priority-pill.p1 {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.neoai-draft-priority-pill.p2 {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.neoai-draft-priority-pill.p3 {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.neoai-draft-priority-pill.p4 {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.neoai-draft-field-value dd.neoai-draft-note {
+  margin-top: 2px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.neoai-draft-screenshot,
+.neoai-draft-footer {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+  margin-top: 14px;
+}
+
+.neoai-draft-screenshot h4 {
+  margin-bottom: 8px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.neoai-draft-attachment-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.neoai-draft-attachment {
+  gap: 12px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: #0f172a;
+}
+
+.neoai-draft-attachment img {
+  width: 78px;
+  height: 44px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  object-fit: cover;
+  background: #ffffff;
+}
+
+.neoai-draft-btn-outline.MuiButton-root {
+  border-color: #047857;
+  color: #047857;
+  text-transform: none;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+.neoai-draft-btn-outline.MuiButton-root:hover {
+  border-color: #065f46;
+  background: #ecfdf5;
+}
+
+.neoai-draft-btn-danger.MuiButton-root {
+  border-color: #dc2626;
+  color: #dc2626;
+  text-transform: none;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+.neoai-draft-btn-danger.MuiButton-root:hover {
+  border-color: #b91c1c;
+  background: #fef2f2;
+}
+
+.neoai-draft-btn-primary.MuiButton-root {
+  background: #047857;
+  color: #ffffff;
+  text-transform: none;
+  font-weight: 600;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.neoai-draft-btn-primary.MuiButton-root:hover {
+  background: #065f46;
+  box-shadow: none;
+}
+
+.neoai-draft-helper {
+  margin: 10px 0 0;
+  font-size: 0.82rem;
+  color: #64748b;
+}
+
+.neoai-draft-full-image {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+@container (max-width: 480px) {
+  .neoai-draft-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.neoai-message-bubble.bot:has(.neoai-ams-draft) {
+  box-sizing: border-box;
+  width: 94%;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+}

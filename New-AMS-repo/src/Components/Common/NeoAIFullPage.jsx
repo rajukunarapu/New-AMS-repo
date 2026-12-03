@@ -1,10 +1,12 @@
+import { DraftMessage } from "./AMSTicketDraft";
 import DraftSimilarTickets from "./DraftSimilarTickets";
 import React, { useState, useRef, useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import "../../Styles/NeoAIFullPage.css";
 import { CircularProgress } from "@mui/material";
 import { useNeoAI } from "../../Context/NeoAIContext";
-import FormattedMarkdown, { SingleTicketCard, MultiTicketTable, ImageThumbnail } from "./FormattedMessage";
+import { messagesForStorage } from "../../Utils/neoAIMessageStorage";
+import { SingleTicketCard, MultiTicketTable, ImageThumbnail } from "./FormattedMessage";
 
 const NeoAIFullPage = ({ roleName }) => {
   const location = useLocation();
@@ -30,7 +32,7 @@ const NeoAIFullPage = ({ roleName }) => {
       : "CONSULTANT");
 
   const [query, setQuery] = useState("");
-  const { messages, isThinking, askNeoAI, resetChat, loadConversation, defaultSuggestions } = useNeoAI();
+  const { messages, isThinking, isCreatingTicket, askNeoAI, resetChat, loadConversation, defaultSuggestions } = useNeoAI();
 
   // ── History management state ──
   const [historySessions, setHistorySessions] = useState(() => {
@@ -74,10 +76,10 @@ const NeoAIFullPage = ({ roleName }) => {
         }),
         preview: title.length > 60 ? title.substring(0, 60) + "..." : title,
         messageCount: msgsToSave.length,
-        messages: msgsToSave,
+        messages: messagesForStorage(msgsToSave),
       };
 
-      if (existing.length > 0 && JSON.stringify(existing[0].messages) === JSON.stringify(msgsToSave)) {
+      if (existing.length > 0 && JSON.stringify(existing[0].messages) === JSON.stringify(newSession.messages)) {
         return;
       }
 
@@ -256,7 +258,7 @@ const NeoAIFullPage = ({ roleName }) => {
                   <div key={m.id} className="neoai-bot-response-wrap">
                     <span className="neoai-bubble-sender-lbl bot">NEOAI</span>
                     <div className="neoai-bot-card">
-                      <FormattedMarkdown text={m.text || m.header} />
+                      <DraftMessage message={m} />
 
                       <DraftSimilarTickets message={m} />
                         {/* Single Ticket Detail Card displaying ALL Labels */}
@@ -306,7 +308,7 @@ const NeoAIFullPage = ({ roleName }) => {
                   <span className="neoai-bubble-sender-lbl bot">NEOAI</span>
                   <div className="neoai-bot-card thinking-card">
                     <CircularProgress size={14} color="inherit" thickness={5} />
-                    <span>Searching relevant documents and records...</span>
+                    <span>{isCreatingTicket ? "Creating Ticket…" : "Searching relevant documents and records..."}</span>
                   </div>
                 </div>
               )}

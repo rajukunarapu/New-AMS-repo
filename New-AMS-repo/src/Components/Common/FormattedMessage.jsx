@@ -320,11 +320,13 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
   const isDark = useIsDark();
   if (!ticket || typeof ticket !== "object") return null;
 
-  const textColor = isDark ? "#ffffff" : "#000000";
+  const textColor = isDark ? "#f8fafc" : "#0f172a";
+  const mutedColor = isDark ? "#94a3b8" : "#64748b";
   const cardBg = isDark ? "#0f172a" : "#ffffff";
-  const cardBorder = isDark ? "#334155" : "#000000";
-  const codeBg = isDark ? "rgba(255, 255, 255, 0.12)" : "#f1f5f9";
-  const codeBorder = isDark ? "rgba(255, 255, 255, 0.25)" : "#cbd5e1";
+  const cardBorder = isDark ? "#334155" : "#e2e8f0";
+  const subtleBg = isDark ? "#1e293b" : "#f8fafc";
+  const codeBg = isDark ? "rgba(255, 255, 255, 0.08)" : "#f1f5f9";
+  const codeBorder = isDark ? "rgba(255, 255, 255, 0.18)" : "#e2e8f0";
 
   const extracted = [];
   const processedKeys = new Set();
@@ -358,6 +360,8 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
   });
 
   const ticketIdVal = getFieldValue(ticket, ["ticketNo", "ticketId", "txnId", "id"]) || "Ticket Details";
+  const descriptionVal = getFieldValue(ticket, ["descriptionofTicket", "description", "name"]);
+  const gridItems = extracted.filter((item) => item.label !== "Description");
 
   return (
     <div
@@ -366,9 +370,9 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
         marginBottom: "10px",
         background: cardBg,
         border: `1px solid ${cardBorder}`,
-        borderRadius: "8px",
-        padding: "12px 14px",
-        boxShadow: isDark ? "0 4px 12px rgba(0, 0, 0, 0.4)" : "0 2px 8px rgba(0, 0, 0, 0.08)",
+        borderRadius: "14px",
+        padding: "16px 20px",
+        boxShadow: isDark ? "0 4px 12px rgba(0, 0, 0, 0.4)" : "0 2px 10px rgba(15, 23, 42, 0.05)",
         color: textColor,
       }}
     >
@@ -376,48 +380,66 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
       <div
         style={{
           display: "flex",
+          flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
-          borderBottom: `1px solid ${isDark ? "#1e293b" : "#000000"}`,
-          paddingBottom: "8px",
-          marginBottom: "10px",
+          gap: "10px",
+          marginBottom: descriptionVal ? "10px" : "14px",
+          paddingBottom: descriptionVal ? "0" : "12px",
+          borderBottom: descriptionVal ? "none" : `1px solid ${cardBorder}`,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <span style={{ fontWeight: 700, fontSize: "13px", color: textColor }}>
-            {title || `Ticket: ${ticketIdVal}`}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          <span style={{ fontWeight: 700, fontSize: "15px", color: textColor }}>
+            {title || `Ticket ${ticketIdVal}`}
           </span>
+          {getFieldValue(ticket, ["ticketStatus", "status"]) && (
+            renderStatusBadge(getFieldValue(ticket, ["ticketStatus", "status"]), isDark)
+          )}
         </div>
-        {getFieldValue(ticket, ["ticketStatus", "status"]) && (
-          renderStatusBadge(getFieldValue(ticket, ["ticketStatus", "status"]), isDark)
-        )}
       </div>
 
-      {/* Grid of all Labels & Values */}
+      {/* Prominent Description */}
+      {descriptionVal && (
+        <div style={{ marginBottom: "14px", paddingBottom: "12px", borderBottom: `1px solid ${cardBorder}` }}>
+          <div style={{ fontSize: "11px", fontWeight: 500, color: mutedColor, marginBottom: "3px" }}>
+            Description
+          </div>
+          <div style={{ fontSize: "14px", fontWeight: 700, color: textColor, lineHeight: "1.4" }}>
+            {String(descriptionVal)}
+          </div>
+        </div>
+      )}
+
+      {/* 2-Column Grid of Labels & Values */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-          gap: "10px 14px",
-          fontSize: "12px",
+          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+          gap: "10px 22px",
+          fontSize: "12.5px",
           color: textColor,
         }}
       >
-        {extracted.map((item, idx) => (
+        {gridItems.map((item, idx) => (
           <div
             key={idx}
             style={{
               gridColumn: item.isFullWidth ? "1 / -1" : "span 1",
-              background: item.isFullWidth ? (isDark ? "#1e293b" : "#f8fafc") : "transparent",
-              padding: item.isFullWidth ? "6px 8px" : "0",
-              borderRadius: item.isFullWidth ? "4px" : "0",
-              border: item.isFullWidth ? `1px solid ${isDark ? "#334155" : "#e2e8f0"}` : "none",
+              display: item.isFullWidth ? "block" : "grid",
+              gridTemplateColumns: item.isFullWidth ? undefined : "minmax(100px, 0.9fr) minmax(0, 1.3fr)",
+              alignItems: "start",
+              gap: "8px",
+              background: item.isFullWidth ? subtleBg : "transparent",
+              padding: item.isFullWidth ? "10px 12px" : "0",
+              borderRadius: item.isFullWidth ? "10px" : "0",
+              border: item.isFullWidth ? `1px solid ${cardBorder}` : "none",
             }}
           >
-            <div style={{ fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.5px", color: textColor, fontWeight: 700, marginBottom: "2px" }}>
+            <div style={{ fontSize: "12px", color: mutedColor, fontWeight: 500, marginBottom: item.isFullWidth ? "4px" : "0" }}>
               {item.label}
             </div>
-            <div style={{ color: textColor, wordBreak: "break-word", lineHeight: "1.4" }}>
+            <div style={{ color: textColor, fontWeight: 600, wordBreak: "break-word", lineHeight: "1.4" }}>
               {String(item.value).includes("data:image/") ? (
                 <ImageThumbnail src={String(item.value)} alt={item.label} />
               ) : item.isBadge ? (
@@ -427,7 +449,7 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
                   renderStatusBadge(item.value, isDark)
                 )
               ) : item.isCode ? (
-                <code style={{ background: codeBg, border: `1px solid ${codeBorder}`, padding: "2px 5px", borderRadius: "3px", fontSize: "11px", color: textColor, fontWeight: 600 }}>
+                <code style={{ background: codeBg, border: `1px solid ${codeBorder}`, padding: "2px 6px", borderRadius: "5px", fontSize: "11.5px", color: textColor, fontWeight: 600 }}>
                   {String(item.value)}
                 </code>
               ) : (
@@ -442,100 +464,176 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
 };
 
 /**
- * Multi Ticket Table with interactive expansion
+ * Multi Ticket Table with interactive expansion & quick filter
  */
 export const MultiTicketTable = ({ tickets }) => {
   const isDark = useIsDark();
   const [expandedIndex, setExpandedIndex] = useState(null);
+  const [filterText, setFilterText] = useState("");
 
   if (!tickets || !Array.isArray(tickets) || tickets.length === 0) return null;
 
-  const textColor = isDark ? "#ffffff" : "#000000";
+  const textColor = isDark ? "#f8fafc" : "#0f172a";
+  const mutedColor = isDark ? "#94a3b8" : "#64748b";
   const tableBg = isDark ? "#0f172a" : "#ffffff";
-  const headerBg = isDark ? "#1e293b" : "#f1f5f9";
-  const tableBorder = isDark ? "#334155" : "#000000";
+  const headerBg = isDark ? "#1e293b" : "#f8fafc";
+  const tableBorder = isDark ? "#334155" : "#e2e8f0";
   const rowBorder = isDark ? "#1e293b" : "#e2e8f0";
+  const accentColor = isDark ? "#34d399" : "#047857";
+
+  const query = filterText.trim().toLowerCase();
+  const filteredTickets = query
+    ? tickets.filter((row) =>
+        [
+          getFieldValue(row, ["ticketNo", "ticketId", "txnId", "id"]),
+          getFieldValue(row, ["clientName", "client"]),
+          getFieldValue(row, ["typeofticket", "typeOfTicket", "type", "ticketType"]),
+          getFieldValue(row, ["priority"]),
+          getFieldValue(row, ["ticketStatus", "status"]),
+          getFieldValue(row, ["assigntogroup", "group", "module"]),
+          getFieldValue(row, ["descriptionofTicket", "description"]),
+        ]
+          .filter(Boolean)
+          .some((val) => String(val).toLowerCase().includes(query))
+      )
+    : tickets;
 
   const toggleExpand = (idx) => {
     setExpandedIndex(expandedIndex === idx ? null : idx);
   };
 
   return (
-    <div style={{ marginTop: "10px", overflowX: "auto" }}>
-      <table
+    <div
+      style={{
+        marginTop: "10px",
+        background: tableBg,
+        border: `1px solid ${tableBorder}`,
+        borderRadius: "14px",
+        overflow: "hidden",
+        boxShadow: isDark ? "0 4px 12px rgba(0, 0, 0, 0.35)" : "0 2px 10px rgba(15, 23, 42, 0.05)",
+      }}
+    >
+      {/* Top Toolbar */}
+      <div
         style={{
-          width: "100%",
-          fontSize: "11px",
-          borderCollapse: "collapse",
-          border: `1px solid ${tableBorder}`,
-          borderRadius: "6px",
-          overflow: "hidden",
-          color: textColor,
-          background: tableBg,
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "8px",
+          padding: "10px 14px",
+          background: headerBg,
+          borderBottom: `1px solid ${tableBorder}`,
         }}
       >
-        <thead>
-          <tr style={{ background: headerBg, textAlign: "left", color: textColor, borderBottom: `2px solid ${tableBorder}` }}>
-            <th style={{ padding: "6px 8px", color: textColor, fontWeight: 700 }}>Ticket ID</th>
-            <th style={{ padding: "6px 8px", color: textColor, fontWeight: 700 }}>Client</th>
-            <th style={{ padding: "6px 8px", color: textColor, fontWeight: 700 }}>Type</th>
-            <th style={{ padding: "6px 8px", color: textColor, fontWeight: 700 }}>Priority</th>
-            <th style={{ padding: "6px 8px", color: textColor, fontWeight: 700 }}>Status</th>
-            <th style={{ padding: "6px 8px", color: textColor, fontWeight: 700 }}>Group</th>
-            <th style={{ padding: "6px 8px", textAlign: "center", color: textColor, fontWeight: 700 }}>All Labels</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tickets.map((row, idx) => {
-            const ticketId = getFieldValue(row, ["ticketNo", "ticketId", "txnId", "id"]) || `T-${idx + 1}`;
-            const client = getFieldValue(row, ["clientName", "client"]) || "—";
-            const type = getFieldValue(row, ["typeofticket", "typeOfTicket", "type", "ticketType", "ticket_type", "category", "ticketCategory", "issueType"]) || "Not recorded";
-            const priority = getFieldValue(row, ["priority"]);
-            const status = getFieldValue(row, ["ticketStatus", "status"]);
-            const group = getFieldValue(row, ["assigntogroup", "group", "module"]) || "—";
-            const isExpanded = expandedIndex === idx;
+        <span style={{ fontSize: "12px", fontWeight: 600, color: textColor }}>
+          Showing {filteredTickets.length} of {tickets.length} ticket{tickets.length === 1 ? "" : "s"}
+        </span>
+        {tickets.length > 3 && (
+          <input
+            type="text"
+            value={filterText}
+            onChange={(e) => {
+              setFilterText(e.target.value);
+              setExpandedIndex(null);
+            }}
+            placeholder="Filter by ID, client, status, group..."
+            aria-label="Filter tickets"
+            style={{
+              padding: "5px 10px",
+              fontSize: "12px",
+              borderRadius: "8px",
+              border: `1px solid ${tableBorder}`,
+              background: tableBg,
+              color: textColor,
+              minWidth: "210px",
+              outline: "none",
+            }}
+          />
+        )}
+      </div>
 
-            return (
-              <React.Fragment key={idx}>
-                <tr style={{ borderBottom: `1px solid ${rowBorder}`, background: isExpanded ? (isDark ? "#1e293b" : "#f8fafc") : tableBg, color: textColor }}>
-                  <td style={{ padding: "6px 8px", fontWeight: 700, color: textColor }}>{ticketId}</td>
-                  <td style={{ padding: "6px 8px", color: textColor }}>{client}</td>
-                  <td style={{ padding: "6px 8px", color: textColor }}>{type}</td>
-                  <td style={{ padding: "6px 8px", color: textColor }}>{priority ? renderPriorityBadge(priority, isDark) : "—"}</td>
-                  <td style={{ padding: "6px 8px", color: textColor }}>{status ? renderStatusBadge(status, isDark) : "—"}</td>
-                  <td style={{ padding: "6px 8px", color: textColor }}>{group}</td>
-                  <td style={{ padding: "6px 8px", textAlign: "center" }}>
-                    <button
-                      type="button"
-                      onClick={() => toggleExpand(idx)}
-                      style={{
-                        background: isExpanded ? (isDark ? "#ffffff" : "#000000") : (isDark ? "#1e293b" : "#f1f5f9"),
-                        color: isExpanded ? (isDark ? "#000000" : "#ffffff") : textColor,
-                        border: `1px solid ${isDark ? "#475569" : "#000000"}`,
-                        borderRadius: "4px",
-                        padding: "3px 8px",
-                        fontSize: "10px",
-                        cursor: "pointer",
-                        fontWeight: 700,
-                        transition: "all 0.15s ease",
-                      }}
-                    >
-                      {isExpanded ? "Hide Labels ▲" : "View All Labels ▼"}
-                    </button>
-                  </td>
-                </tr>
-                {isExpanded && (
-                  <tr>
-                    <td colSpan={7} style={{ padding: "8px", background: isDark ? "#0f172a" : "#f8fafc" }}>
-                      <SingleTicketCard ticket={row} title={`Full Label Breakdown: ${ticketId}`} />
-                    </td>
-                  </tr>
-                )}
-              </React.Fragment>
-            );
-          })}
-        </tbody>
-      </table>
+      <div style={{ overflowX: "auto" }}>
+        <table
+          style={{
+            width: "100%",
+            fontSize: "12px",
+            borderCollapse: "collapse",
+            color: textColor,
+            background: tableBg,
+          }}
+        >
+          <thead>
+            <tr style={{ background: headerBg, textAlign: "left", color: mutedColor, borderBottom: `1px solid ${tableBorder}` }}>
+              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Ticket ID</th>
+              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Client</th>
+              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Type</th>
+              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Priority</th>
+              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Status</th>
+              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Group</th>
+              <th style={{ padding: "8px 10px", textAlign: "center", fontWeight: 600 }}>Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredTickets.length === 0 ? (
+              <tr>
+                <td colSpan={7} style={{ padding: "14px", textAlign: "center", color: mutedColor }}>
+                  No tickets match "{filterText}".
+                </td>
+              </tr>
+            ) : (
+              filteredTickets.map((row, idx) => {
+                const ticketId = getFieldValue(row, ["ticketNo", "ticketId", "txnId", "id"]) || `T-${idx + 1}`;
+                const client = getFieldValue(row, ["clientName", "client"]) || "—";
+                const type = getFieldValue(row, ["typeofticket", "typeOfTicket", "type", "ticketType", "ticket_type", "category", "ticketCategory", "issueType"]) || "—";
+                const priority = getFieldValue(row, ["priority"]);
+                const status = getFieldValue(row, ["ticketStatus", "status"]);
+                const group = getFieldValue(row, ["assigntogroup", "group", "module"]) || "—";
+                const isExpanded = expandedIndex === idx;
+
+                return (
+                  <React.Fragment key={ticketId + idx}>
+                    <tr style={{ borderBottom: `1px solid ${rowBorder}`, background: isExpanded ? headerBg : tableBg, color: textColor }}>
+                      <td style={{ padding: "8px 10px", fontWeight: 700, color: textColor }}>{ticketId}</td>
+                      <td style={{ padding: "8px 10px", color: textColor }}>{client}</td>
+                      <td style={{ padding: "8px 10px", color: textColor }}>{type}</td>
+                      <td style={{ padding: "8px 10px", color: textColor }}>{priority ? renderPriorityBadge(priority, isDark) : "—"}</td>
+                      <td style={{ padding: "8px 10px", color: textColor }}>{status ? renderStatusBadge(status, isDark) : "—"}</td>
+                      <td style={{ padding: "8px 10px", color: textColor }}>{group}</td>
+                      <td style={{ padding: "8px 10px", textAlign: "center" }}>
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(idx)}
+                          style={{
+                            background: isExpanded ? accentColor : "transparent",
+                            color: isExpanded ? "#ffffff" : accentColor,
+                            border: `1px solid ${accentColor}`,
+                            borderRadius: "7px",
+                            padding: "4px 10px",
+                            fontSize: "11px",
+                            cursor: "pointer",
+                            fontWeight: 600,
+                            transition: "all 0.15s ease",
+                          }}
+                        >
+                          {isExpanded ? "Hide ▲" : "View ▼"}
+                        </button>
+                      </td>
+                    </tr>
+                    {isExpanded && (
+                      <tr>
+                        <td colSpan={7} style={{ padding: "10px 12px", background: headerBg }}>
+                          <SingleTicketCard ticket={row} title={`Ticket ${ticketId}`} />
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 };

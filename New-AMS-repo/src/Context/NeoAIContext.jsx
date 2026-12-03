@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { sendAIChatQuery } from "../Services/AIChatService";
+import { messagesForStorage } from "../Utils/neoAIMessageStorage";
  
 export const DEFAULT_SUGGESTIONS = [
   "Which tickets are high priority?",
@@ -11,7 +12,18 @@ export const DEFAULT_SUGGESTIONS = [
 export const KNOWLEDGE_RESPONSES = {};
  
 const NeoAIContext = createContext();
- 
+
+const confirmationReplies = new Set([
+  "yes", "yeah", "yep", "yes please", "yes, please", "yes go ahead",
+  "yes, go ahead", "yes proceed", "yes, proceed", "sure", "go ahead",
+  "proceed", "proceed please", "okay, proceed", "confirm", "submit",
+  "submit it", "submit the ticket", "please submit", "please submit it",
+  "create it", "create ticket", "create the ticket", "please create it",
+  "looks good", "do it", "approved",
+]);
+
+const isDraftView = (message) => ["ticket_preview", "draft_similar"].includes(message.actionType);
+
 export const NeoAIProvider = ({ children }) => {
   const [messages, setMessages] = useState(() => {
     try {
@@ -26,6 +38,9 @@ export const NeoAIProvider = ({ children }) => {
   const sessionRef = useRef(crypto.randomUUID());
   const [isThinking, setIsThinking] = useState(false);
   const [activeTicketDraft, setActiveTicketDraft] = useState(null);
+  const [draftMessageId, setDraftMessageId] = useState(() => messages.findLast(isDraftView)?.id ?? null);
+  const [isCreatingTicket, setIsCreatingTicket] = useState(false);
+  const [isReadingDraftScreenshot, setIsReadingDraftScreenshot] = useState(false);
   const draftReady = useRef(false);
   const draftStorageKey = localStorage.getItem("userEmail") || localStorage.getItem("email") || "current";
   useEffect(() => {
@@ -76,19 +91,45 @@ export const NeoAIProvider = ({ children }) => {
         resolve(result);
       };
       reader.onerror = (error) => reject(error);
+      reader.onabort = (error) => reject(error);
       reader.readAsDataURL(file);
     });
+  };
+
+  const changeDraftScreenshot = async (file) => {
+    if (busyRef.current || !activeTicketDraft) return false;
+    busyRef.current = true;
+    const sessionId = sessionRef.current;
+    if (file) setIsReadingDraftScreenshot(true);
+    try {
+      if (file && !file.type.startsWith("image/")) return false;
+      const screenshort = file ? await readFileAsDataUrl(file) : null;
+      if ((file && !screenshort) || sessionRef.current !== sessionId) return false;
+      const updated = {
+        ...activeTicketDraft,
+        screenshort,
+        Screenshot: null,
+        screenshot: null,
+      };
+      setActiveTicketDraft(updated);
+      setMessages((previous) => previous.map((message) => (
+        message.id === draftMessageId ? { ...message, ticketDraft: updated } : message
+      )));
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (sessionRef.current === sessionId) {
+        busyRef.current = false;
+        setIsReadingDraftScreenshot(false);
+      }
+    }
   };
  
   // Keep localStorage updated with chat turns (strip heavy screenshot data URLs to protect storage quota)
   useEffect(() => {
     try {
-      const sanitized = messages.slice(-10).map((m) => {
-        if (m.screenshotUrl && m.screenshotUrl.length > 500) {
-          return { ...m, screenshotUrl: "[Image Attached]" };
-        }
-        return m;
-      });
+      const sanitized = messagesForStorage(messages.slice(-10), true);
       localStorage.setItem("neoai_shared_messages", JSON.stringify(sanitized));
     } catch (e) {
       console.error("Error persisting NeoAI messages", e);
@@ -114,7 +155,6 @@ export const NeoAIProvider = ({ children }) => {
     }
  
     if (sessionRef.current !== sessionId) return;
-    const promptText = cleanUserText || (attachedFileName ? "[Screenshot Attached]" : "");
     const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
  
     // 1. Add user message
@@ -130,6 +170,8 @@ export const NeoAIProvider = ({ children }) => {
  
     setMessages((prev) => [...prev, userMsg]);
     setIsThinking(true);
+    const confirmation = cleanUserText.toLowerCase().replace(/[.!]+$/, "").trimEnd();
+    setIsCreatingTicket(Boolean(!draftAction && activeTicketDraft?._awaiting_confirmation && confirmationReplies.has(confirmation)));
  
     try {
       const userEmailStored = localStorage.getItem("userEmail") || localStorage.getItem("email") || localStorage.getItem("neo_email");
@@ -171,6 +213,7 @@ export const NeoAIProvider = ({ children }) => {
       if (sessionRef.current !== sessionId) return;
       if (res.success && ["ticket_created", "ticket_cancelled"].includes(res.actionType)) {
         setActiveTicketDraft(null);
+        setDraftMessageId(null);
       } else if (res.ticketDraft) {
         setActiveTicketDraft(res.ticketDraft);
       }
@@ -194,6 +237,7 @@ export const NeoAIProvider = ({ children }) => {
       };
  
       setMessages((prev) => [...prev, botMsg]);
+      if (isDraftView(botMsg)) setDraftMessageId(botMsg.id);
       setActiveTrace((prev) => ({
         ...prev,
         intent: actionType,
@@ -215,6 +259,7 @@ export const NeoAIProvider = ({ children }) => {
       if (sessionRef.current === sessionId) {
         busyRef.current = false;
         setIsThinking(false);
+        setIsCreatingTicket(false);
       }
     }
   }, [messages, activeTicketDraft]);
@@ -224,6 +269,9 @@ export const NeoAIProvider = ({ children }) => {
     busyRef.current = false;
     setMessages([]);
     setActiveTicketDraft(null);
+    setDraftMessageId(null);
+    setIsCreatingTicket(false);
+    setIsReadingDraftScreenshot(false);
     setIsThinking(false);
     try {
       localStorage.removeItem("neoai_shared_messages");
@@ -236,8 +284,11 @@ export const NeoAIProvider = ({ children }) => {
     const list = Array.isArray(newMessages) ? newMessages : [];
     setMessages(list);
     setIsThinking(false);
+    setDraftMessageId(null);
+    setIsCreatingTicket(false);
+    setIsReadingDraftScreenshot(false);
     try {
-      localStorage.setItem("neoai_shared_messages", JSON.stringify(list));
+      localStorage.setItem("neoai_shared_messages", JSON.stringify(messagesForStorage(list)));
     } catch { }
   }, []);
  
@@ -246,6 +297,10 @@ export const NeoAIProvider = ({ children }) => {
       value={{
         messages,
         activeTicketDraft,
+        draftMessageId,
+        changeDraftScreenshot,
+        isReadingDraftScreenshot,
+        isCreatingTicket,
         isThinking,
         activeTrace,
         askNeoAI,

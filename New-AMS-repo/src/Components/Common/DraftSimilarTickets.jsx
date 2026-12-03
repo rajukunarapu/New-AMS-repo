@@ -1,35 +1,118 @@
-﻿import React from "react";
+import { Button } from "@mui/material";
+import SearchOutlined from "@mui/icons-material/SearchOutlined";
 import { useNeoAI } from "../../Context/NeoAIContext";
+import "../../Styles/AMSTicketDraft.css";
 
 export default function DraftSimilarTickets({ message }) {
-  const { askNeoAI, isThinking, activeTicketDraft } = useNeoAI();
+  const { askNeoAI, isThinking, activeTicketDraft, draftMessageId } = useNeoAI();
+  const active = Boolean(activeTicketDraft) && draftMessageId === message.id;
   const run = (action, id) => askNeoAI(
     action === "search" ? "Find similar closed tickets" : action === "view" ? "View closed ticket" : action === "edit" ? "Edit draft" : "Continue creating ticket",
     null, action, id
   );
   if (!["ticket_preview", "draft_similar"].includes(message.actionType)) return null;
-  return <section aria-label="Draft recommendations">
-    {message.actionType === "draft_similar" && (message.data || []).map(ticket => (
-      <article key={ticket.ticketNo} style={{ border: "1px solid currentColor", borderRadius: 10, padding: 12, marginBlock: 10 }}>
-        <strong>{ticket.ticketNo}{ticket.title ? ` — ${ticket.title}` : ""}</strong>
-        <p>{ticket.description || ticket.problem || "Description not recorded in AMS"}</p>
-        <p>{ticket.ticketStatus || "Closed"}
-          {Number.isFinite(ticket.similarity_score) && ` · Similarity score ${ticket.similarity_score.toFixed(3)}`}</p>
-        <p>{ticket.solution_excerpt || ticket.resolution || "No consultant resolution recorded in AMS"}</p>
-        <button type="button" disabled={isThinking || !activeTicketDraft} onClick={() => run("view", ticket.ticketNo)}>View complete ticket</button>
-        {(ticket.solution_documents || []).map((document, index) => (
-          <p key={index}><a href={document.url} target="_blank" rel="noopener noreferrer">View consultant document — {document.name}</a></p>
-        ))}
-      </article>
-    ))}
-    {activeTicketDraft && <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBlock: 10 }}>
-      <button type="button" disabled={isThinking} onClick={() => run("search")}>{isThinking ? "Processing…" : message.error || message.actionType === "draft_similar" ? "Retry Similar Tickets" : "Find Similar Tickets"}</button>
-      <button type="button" disabled={isThinking} onClick={() => run("continue")}>Continue Creating Ticket</button>
-      <button type="button" disabled={isThinking} onClick={() => run("edit")}>Edit Draft</button>
-      {message.actionType === "ticket_preview" && <button type="button" disabled={isThinking} onClick={() => askNeoAI("Submit")}>Create Ticket</button>}
-      {message.actionType === "draft_similar" && <button type="button" disabled={isThinking} onClick={() => {
-        if (window.confirm("Mark your issue resolved and discard this draft?")) run("resolved");
-      }}>Issue Resolved</button>}
-    </div>}
-  </section>;
+  if (message.actionType === "ticket_preview" && message.ticketDraft) return null;
+
+  return (
+    <section className="neoai-ams-draft" style={{ marginTop: 10 }} aria-label="Draft recommendations">
+      {message.actionType === "draft_similar" && (message.data || []).map((ticket) => (
+        <article
+          key={ticket.ticketNo}
+          style={{
+            background: "#f8fafc",
+            border: "1px solid #e2e8f0",
+            borderRadius: 10,
+            padding: "12px 14px",
+            marginBottom: 10,
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+            <strong style={{ fontSize: "0.95rem", color: "#0f172a" }}>
+              {ticket.ticketNo}{ticket.title ? ` — ${ticket.title}` : ""}
+            </strong>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span className="neoai-draft-ready">{ticket.ticketStatus || "Closed"}</span>
+              {Number.isFinite(ticket.similarity_score) && (
+                <span className="neoai-draft-priority-pill p3">
+                  {Math.round(ticket.similarity_score * 100)}% match
+                </span>
+              )}
+            </div>
+          </div>
+          <p style={{ margin: "0 0 6px", fontSize: "0.86rem", color: "#0f172a" }}>
+            {ticket.description || ticket.problem || "Description not recorded in AMS"}
+          </p>
+          <p style={{ margin: "0 0 10px", fontSize: "0.83rem", color: "#475569", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 8, padding: "8px 10px" }}>
+            <strong>Resolution: </strong>
+            {ticket.solution_excerpt || ticket.resolution || "No consultant resolution recorded in AMS"}
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <Button
+              size="small"
+              variant="outlined"
+              className="neoai-draft-btn-outline"
+              disabled={isThinking || !active}
+              onClick={() => run("view", ticket.ticketNo)}
+            >
+              View complete ticket
+            </Button>
+            {(ticket.solution_documents || []).map((document, index) => (
+              <a
+                key={index}
+                href={document.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ fontSize: "0.82rem", fontWeight: 600, color: "#047857" }}
+              >
+                View consultant document — {document.name}
+              </a>
+            ))}
+          </div>
+        </article>
+      ))}
+
+      {active && (
+        <footer className="neoai-draft-footer" style={{ borderTop: message.actionType === "draft_similar" ? "1px solid #e2e8f0" : "none", paddingTop: message.actionType === "draft_similar" ? 12 : 0, marginTop: message.actionType === "draft_similar" ? 12 : 0 }}>
+          <div className="neoai-draft-footer-actions">
+            <Button
+              size="small"
+              variant="outlined"
+              className="neoai-draft-btn-outline"
+              startIcon={<SearchOutlined fontSize="small" />}
+              disabled={isThinking}
+              onClick={() => run("search")}
+            >
+              {isThinking ? "Processing…" : message.error || message.actionType === "draft_similar" ? "Retry Similar Tickets" : "Find Similar Tickets"}
+            </Button>
+            <div className="neoai-draft-footer-right">
+              <Button size="small" variant="outlined" className="neoai-draft-btn-outline" disabled={isThinking} onClick={() => run("edit")}>
+                Edit Draft
+              </Button>
+              <Button size="small" variant="contained" className="neoai-draft-btn-primary" disabled={isThinking} onClick={() => run("continue")}>
+                Continue Creating Ticket
+              </Button>
+              {message.actionType === "ticket_preview" && (
+                <Button size="small" variant="contained" className="neoai-draft-btn-primary" disabled={isThinking} onClick={() => askNeoAI("Submit")}>
+                  Create Ticket
+                </Button>
+              )}
+              {message.actionType === "draft_similar" && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  className="neoai-draft-btn-danger"
+                  disabled={isThinking}
+                  onClick={() => {
+                    if (window.confirm("Mark your issue resolved and discard this draft?")) run("resolved");
+                  }}
+                >
+                  Issue Resolved
+                </Button>
+              )}
+            </div>
+          </div>
+        </footer>
+      )}
+    </section>
+  );
 }

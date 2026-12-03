@@ -1,10 +1,11 @@
+import { DraftMessage } from "./AMSTicketDraft";
 import DraftSimilarTickets from "./DraftSimilarTickets";
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import "../../Styles/NeoAIChatWidget.css";
 import { CircularProgress } from "@mui/material";
 import { useNeoAI } from "../../Context/NeoAIContext";
-import FormattedMarkdown, { SingleTicketCard, MultiTicketTable, ImageThumbnail } from "./FormattedMessage";
+import { SingleTicketCard, MultiTicketTable, ImageThumbnail } from "./FormattedMessage";
 
 const SUGGESTION_ICONS = [
   (
@@ -61,7 +62,7 @@ const NeoAIChatWidget = ({
   const [attachedFile, setAttachedFile] = useState(null);
   const fileInputRef = useRef(null);
 
-  const { messages, isThinking, askNeoAI, resetChat, defaultSuggestions } = useNeoAI();
+  const { messages, isThinking, isCreatingTicket, askNeoAI, resetChat, defaultSuggestions } = useNeoAI();
 
   // Email form state
   const [emailForm, setEmailForm] = useState({
@@ -326,7 +327,7 @@ const NeoAIChatWidget = ({
                     {messages.map((m) => (
                       <div
                         key={m.id}
-                        className={`neoai-message-bubble ${m.sender === "user" ? "user" : "bot"}`}
+                        className={`neoai-message-bubble ${m.sender === "user" ? "user" : "bot"}${m.sender === "bot" && m.actionType === "ticket_preview" && m.ticketDraft ? " neoai-draft-message" : ""}`}
                       >
                         <div className="neoai-message-text">
                           {m.sender === "user" ? (
@@ -347,7 +348,7 @@ const NeoAIChatWidget = ({
                               )}
                             </>
                           ) : (
-                            <FormattedMarkdown text={m.text || m.header} />
+                            <DraftMessage message={m} />
                           )}
                         </div>
 
@@ -441,7 +442,7 @@ const NeoAIChatWidget = ({
                     {isThinking && (
                       <div className="neoai-message-bubble bot thinking">
                         <CircularProgress size={12} color="inherit" thickness={5} />
-                        <span>Searching grounded knowledge & SLA monitors...</span>
+                        <span>{isCreatingTicket ? "Creating Ticket…" : "Searching grounded knowledge & SLA monitors..."}</span>
                       </div>
                     )}
                     <div ref={chatEndRef} />

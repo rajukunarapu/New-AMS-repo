@@ -191,7 +191,16 @@ async def _backfill_export(path: Path) -> None:
 
 
 def _assignee(ticket: dict, details: Optional[list[dict]]) -> tuple[Optional[str], str]:
-    direct = _value(ticket, "assignee", "assignedtoName", "assignedTo", "consultantName")
+    direct = _value(
+        ticket,
+        "assignee",
+        "assignedtoName",
+        "assignedTo",
+        "consultantName",
+        "assignedConsultant",
+        "responsibleBy",
+        "name",
+    )
     if direct and direct.casefold() in _UNASSIGNED:
         return None, "Unassigned in AMS"
     if direct and not direct.isdecimal() and "@" not in direct:

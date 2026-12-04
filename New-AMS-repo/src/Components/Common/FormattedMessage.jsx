@@ -3,21 +3,26 @@ import ThemeContext from "../../Context/ThemeContext";
 
 // Standard label definitions for AMS ticket properties
 const STANDARD_LABELS = [
-  { keys: ["ticketNo", "ticketId", "id", "number"], label: "Ticket Number / ID", isCode: true },
+  { keys: ["ticketNo", "ticketId", "id", "number"], label: "Ticket Number / ID", isCode: true, isAccent: true },
   { keys: ["clientName", "client"], label: "Client Name", isCode: true },
-  { keys: ["ticketStatus", "status"], label: "Ticket Status", isBadge: true, type: "status" },
+  { keys: ["ticketStatus", "status", "ticketStaus"], label: "Ticket Status", isBadge: true, type: "status" },
   { keys: ["priority"], label: "Priority", isBadge: true, type: "priority" },
-  { keys: ["typeofticket", "typeOfTicket", "type", "ticketType", "ticket_type", "category", "ticketCategory", "issueType"], label: "Type of Ticket", isCode: true },
+  { keys: ["typeofticket", "typeOfTicket", "typeofTicket", "type", "ticketType", "ticket_type", "category", "ticketCategory", "issueType"], label: "Type of Ticket", isCode: true },
   { keys: ["assigntogroup", "group"], label: "Assigned Group", isCode: true },
   { keys: ["module"], label: "Module", isCode: true },
   { keys: ["reportedby", "createdname"], label: "Reported By", isCode: false },
   { keys: ["createdEmails"], label: "Reporter Email", isCode: false },
-  { keys: ["reportedon", "createddate"], label: "Reported Date", isCode: true },
+  { keys: ["reportedon", "createddate"], label: "Reported Date", isCode: true, isDate: true },
   { keys: ["reportedontime"], label: "Reported Time", isCode: true },
-  { keys: ["descriptionofTicket", "description", "name"], label: "Description", isFullWidth: true },
+  { keys: ["descriptionofTicket", "description", "problem"], label: "Description", isFullWidth: true },
   { keys: ["txnId"], label: "Transaction ID", isCode: true },
   { keys: ["ams"], label: "AMS System", isCode: true },
+  { keys: ["assignee", "assignedTo", "assignedtoName", "consultantName", "assignedConsultant", "responsibleBy", "name", "technician"], label: "Assignee", isCode: false },
   { keys: ["remarks"], label: "Remarks / Notes", isFullWidth: true },
+  { keys: ["resolution", "solution", "resolutionNotes", "resolutionDetails"], label: "Resolution", isFullWidth: true },
+  { keys: ["rootCause", "root_cause", "statedRootCause", "rca"], label: "Root Cause", isFullWidth: true },
+  { keys: ["closing_note", "closingRemarks"], label: "Closing Note", isFullWidth: true },
+  { keys: ["outcome", "resolutionOutcome"], label: "Outcome", isCode: false },
   { keys: ["screenshort", "attachment"], label: "Screenshot / Attachment", isFullWidth: true },
 ];
 
@@ -325,43 +330,128 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
   const cardBg = isDark ? "#0f172a" : "#ffffff";
   const cardBorder = isDark ? "#334155" : "#e2e8f0";
   const subtleBg = isDark ? "#1e293b" : "#f8fafc";
-  const codeBg = isDark ? "rgba(255, 255, 255, 0.08)" : "#f1f5f9";
-  const codeBorder = isDark ? "rgba(255, 255, 255, 0.18)" : "#e2e8f0";
+  const codeBg = isDark ? "rgba(255, 255, 255, 0.06)" : "#f8fafc";
+  const codeBorder = isDark ? "#334155" : "#e2e8f0";
+  const accentColor = isDark ? "#34d399" : "#047857";
 
-  const extracted = [];
-  const processedKeys = new Set();
-
-  STANDARD_LABELS.forEach((def) => {
-    const val = getFieldValue(ticket, def.keys);
-    if (val !== null) {
-      extracted.push({
-        label: def.label,
-        value: val,
-        isBadge: def.isBadge,
-        type: def.type,
-        isCode: def.isCode,
-        isFullWidth: def.isFullWidth,
-      });
-      def.keys.forEach((k) => processedKeys.add(k));
-    }
-  });
-
-  Object.keys(ticket).forEach((k) => {
-    if (!processedKeys.has(k) && !k.startsWith("_") && ticket[k] !== null && ticket[k] !== undefined && String(ticket[k]).trim() !== "") {
-      const humanLabel = k.replace(/([A-Z])/g, " $1").replace(/^./, (str) => str.toUpperCase());
-      extracted.push({
-        label: humanLabel,
-        value: ticket[k],
-        isBadge: false,
-        isCode: false,
-        isFullWidth: String(ticket[k]).length > 40,
-      });
-    }
-  });
+  const formatDateOnly = (raw) => {
+    const datePart = String(raw || "").split("T")[0].trim();
+    if (!datePart) return String(raw || "");
+    const parsed = new Date(`${datePart}T00:00:00`);
+    if (Number.isNaN(parsed.getTime())) return String(raw);
+    return parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  };
 
   const ticketIdVal = getFieldValue(ticket, ["ticketNo", "ticketId", "txnId", "id"]) || "Ticket Details";
-  const descriptionVal = getFieldValue(ticket, ["descriptionofTicket", "description", "name"]);
-  const gridItems = extracted.filter((item) => item.label !== "Description");
+  const ticketStatusVal = getFieldValue(ticket, ["ticketStatus", "status", "ticketStaus"]);
+  const txnIdVal = getFieldValue(ticket, ["txnId"]);
+  const amsVal = getFieldValue(ticket, ["ams"]);
+  const assignedGroupVal = getFieldValue(ticket, ["assigntogroup", "group"]);
+  const remarksVal = getFieldValue(ticket, ["remarks"]);
+  const reportedDateVal = getFieldValue(ticket, ["reportedon", "createddate"]);
+  const reportedTimeVal = getFieldValue(ticket, ["reportedontime"]);
+
+  const processedKeys = new Set([
+    "ticketNo", "ticketId", "id", "number",
+    "ticketStatus", "status", "ticketStaus",
+    "txnId", "ams",
+    "reportedon", "createddate", "reportedontime",
+  ]);
+
+  const topSections = [];
+  const gridItems = [];
+  const bottomSections = [];
+
+  // Description goes cleanly right under the header
+  const descDef = STANDARD_LABELS.find((d) => d.label === "Description");
+  const descVal = descDef ? getFieldValue(ticket, descDef.keys) : null;
+  if (descVal !== null) {
+    topSections.push({ label: "Description", value: descVal });
+    descDef.keys.forEach((k) => processedKeys.add(k));
+  }
+
+  // Ordered compact grid labels (excluding header/combined/full-width fields)
+  const gridLabelsOrder = [
+    "Client Name",
+    "Priority",
+    "Type of Ticket",
+    "Assigned Group",
+    "Module",
+    "Assignee",
+    "Reported By",
+    "Reporter Email",
+    "Outcome",
+  ];
+
+  gridLabelsOrder.forEach((targetLabel) => {
+    const def = STANDARD_LABELS.find((d) => d.label === targetLabel);
+    if (!def) return;
+    const val = getFieldValue(ticket, def.keys);
+    def.keys.forEach((k) => processedKeys.add(k));
+    if (val === null) return;
+    if (
+      targetLabel === "Module" &&
+      assignedGroupVal &&
+      String(val).trim().toLowerCase() === String(assignedGroupVal).trim().toLowerCase()
+    ) {
+      return;
+    }
+    gridItems.push({
+      label: def.label,
+      value: val,
+      isBadge: def.isBadge,
+      type: def.type,
+      isCode: def.isCode,
+    });
+  });
+
+  if (reportedDateVal || (reportedTimeVal && reportedTimeVal !== "00:00:00")) {
+    const formattedDate = reportedDateVal ? formatDateOnly(reportedDateVal) : "";
+    const timePart = reportedTimeVal && reportedTimeVal !== "00:00:00" ? String(reportedTimeVal).trim() : "";
+    const combined = [formattedDate, timePart].filter(Boolean).join(", ");
+    if (combined) {
+      gridItems.push({
+        label: "Reported On",
+        value: combined,
+        isCode: true,
+      });
+    }
+  }
+
+  // Full-width bottom evidence sections
+  ["Remarks / Notes", "Resolution", "Root Cause", "Closing Note", "Screenshot / Attachment"].forEach((targetLabel) => {
+    const def = STANDARD_LABELS.find((d) => d.label === targetLabel);
+    if (!def) return;
+    const val = getFieldValue(ticket, def.keys);
+    def.keys.forEach((k) => processedKeys.add(k));
+    if (val === null) return;
+    if (targetLabel === "Resolution" && remarksVal && String(val).trim() === String(remarksVal).trim()) {
+      return;
+    }
+    bottomSections.push({ label: def.label, value: val });
+  });
+
+  const hasAssignee = Boolean(
+    getFieldValue(ticket, ["assignee", "assignedTo", "assignedtoName", "consultantName", "assignedConsultant", "responsibleBy", "name", "technician"])
+  );
+
+  Object.keys(ticket).forEach((k) => {
+    if (k === "assignment_note" && hasAssignee) return;
+    if (!processedKeys.has(k) && !k.startsWith("_") && ticket[k] !== null && ticket[k] !== undefined && String(ticket[k]).trim() !== "") {
+      const humanLabel = k
+        .replace(/_/g, " ")
+        .replace(/([a-z])([A-Z])/g, "$1 $2")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^./, (str) => str.toUpperCase());
+      const strVal = String(ticket[k]);
+      if (strVal.length > 40 || strVal.includes("data:image/")) {
+        bottomSections.push({ label: humanLabel, value: ticket[k] });
+      } else {
+        gridItems.push({ label: humanLabel, value: ticket[k], isBadge: false, isCode: false });
+      }
+    }
+  });
 
   return (
     <div
@@ -372,11 +462,11 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
         border: `1px solid ${cardBorder}`,
         borderRadius: "14px",
         padding: "16px 20px",
-        boxShadow: isDark ? "0 4px 12px rgba(0, 0, 0, 0.4)" : "0 2px 10px rgba(15, 23, 42, 0.05)",
+        boxShadow: isDark ? "0 4px 14px rgba(0, 0, 0, 0.35)" : "0 2px 10px rgba(15, 23, 42, 0.05)",
         color: textColor,
       }}
     >
-      {/* Card Header */}
+      {/* Card Header: Ticket ID + System/TXN chips + Status Badge */}
       <div
         style={{
           display: "flex",
@@ -384,81 +474,187 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
           alignItems: "center",
           justifyContent: "space-between",
           gap: "10px",
-          marginBottom: descriptionVal ? "10px" : "14px",
-          paddingBottom: descriptionVal ? "0" : "12px",
-          borderBottom: descriptionVal ? "none" : `1px solid ${cardBorder}`,
+          marginBottom: "14px",
+          paddingBottom: "12px",
+          borderBottom: `1px solid ${cardBorder}`,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
           <span style={{ fontWeight: 700, fontSize: "15px", color: textColor }}>
-            {title || `Ticket ${ticketIdVal}`}
+            {title || (
+              <>
+                Ticket: <span style={{ color: accentColor }}>{ticketIdVal}</span>
+              </>
+            )}
           </span>
-          {getFieldValue(ticket, ["ticketStatus", "status"]) && (
-            renderStatusBadge(getFieldValue(ticket, ["ticketStatus", "status"]), isDark)
+          {amsVal && (
+            <span
+              style={{
+                fontSize: "11px",
+                fontWeight: 600,
+                color: mutedColor,
+                background: subtleBg,
+                border: `1px solid ${cardBorder}`,
+                padding: "2px 8px",
+                borderRadius: "999px",
+              }}
+            >
+              {String(amsVal)}
+            </span>
+          )}
+          {txnIdVal && String(txnIdVal) !== String(ticketIdVal) && (
+            <span
+              style={{
+                fontSize: "11px",
+                fontWeight: 600,
+                color: mutedColor,
+                background: subtleBg,
+                border: `1px solid ${cardBorder}`,
+                padding: "2px 8px",
+                borderRadius: "999px",
+              }}
+            >
+              TXN #{String(txnIdVal)}
+            </span>
           )}
         </div>
+        {ticketStatusVal && renderStatusBadge(ticketStatusVal, isDark)}
       </div>
 
       {/* Prominent Description */}
-      {descriptionVal && (
-        <div style={{ marginBottom: "14px", paddingBottom: "12px", borderBottom: `1px solid ${cardBorder}` }}>
-          <div style={{ fontSize: "11px", fontWeight: 500, color: mutedColor, marginBottom: "3px" }}>
-            Description
+      {topSections.map((sec, idx) => (
+        <div
+          key={idx}
+          style={{
+            marginBottom: "14px",
+            background: subtleBg,
+            border: `1px solid ${cardBorder}`,
+            borderRadius: "10px",
+            padding: "10px 14px",
+          }}
+        >
+          <div
+            style={{
+              fontSize: "10.5px",
+              color: mutedColor,
+              fontWeight: 700,
+              letterSpacing: "0.05em",
+              textTransform: "uppercase",
+              marginBottom: "4px",
+            }}
+          >
+            {sec.label}
           </div>
-          <div style={{ fontSize: "14px", fontWeight: 700, color: textColor, lineHeight: "1.4" }}>
-            {String(descriptionVal)}
+          <div style={{ fontSize: "13.5px", fontWeight: 600, color: textColor, lineHeight: "1.45", wordBreak: "break-word" }}>
+            {String(sec.value)}
           </div>
+        </div>
+      ))}
+
+      {/* Balanced 4-Column Metadata Grid */}
+      {gridItems.length > 0 && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(195px, 1fr))",
+            gap: "12px 18px",
+            fontSize: "12.5px",
+            color: textColor,
+          }}
+        >
+          {gridItems.map((item, idx) => (
+            <div
+              key={idx}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "4px",
+                minWidth: 0,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: "10.5px",
+                  color: mutedColor,
+                  fontWeight: 700,
+                  letterSpacing: "0.05em",
+                  textTransform: "uppercase",
+                }}
+              >
+                {item.label}
+              </div>
+              <div style={{ color: textColor, fontWeight: 600, wordBreak: "break-word", lineHeight: "1.4", width: "100%" }}>
+                {String(item.value).includes("data:image/") ? (
+                  <ImageThumbnail src={String(item.value)} alt={item.label} />
+                ) : item.isBadge ? (
+                  item.type === "priority" ? (
+                    renderPriorityBadge(item.value, isDark)
+                  ) : (
+                    renderStatusBadge(item.value, isDark)
+                  )
+                ) : item.isCode ? (
+                  <code
+                    style={{
+                      display: "inline-block",
+                      background: codeBg,
+                      border: `1px solid ${codeBorder}`,
+                      padding: "2px 8px",
+                      borderRadius: "6px",
+                      fontSize: "12px",
+                      color: textColor,
+                      fontWeight: 600,
+                      maxWidth: "100%",
+                      wordBreak: "break-word",
+                    }}
+                  >
+                    {String(item.value)}
+                  </code>
+                ) : (
+                  String(item.value)
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
-      {/* 2-Column Grid of Labels & Values */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          gap: "10px 22px",
-          fontSize: "12.5px",
-          color: textColor,
-        }}
-      >
-        {gridItems.map((item, idx) => (
-          <div
-            key={idx}
-            style={{
-              gridColumn: item.isFullWidth ? "1 / -1" : "span 1",
-              display: item.isFullWidth ? "block" : "grid",
-              gridTemplateColumns: item.isFullWidth ? undefined : "minmax(100px, 0.9fr) minmax(0, 1.3fr)",
-              alignItems: "start",
-              gap: "8px",
-              background: item.isFullWidth ? subtleBg : "transparent",
-              padding: item.isFullWidth ? "10px 12px" : "0",
-              borderRadius: item.isFullWidth ? "10px" : "0",
-              border: item.isFullWidth ? `1px solid ${cardBorder}` : "none",
-            }}
-          >
-            <div style={{ fontSize: "12px", color: mutedColor, fontWeight: 500, marginBottom: item.isFullWidth ? "4px" : "0" }}>
-              {item.label}
-            </div>
-            <div style={{ color: textColor, fontWeight: 600, wordBreak: "break-word", lineHeight: "1.4" }}>
-              {String(item.value).includes("data:image/") ? (
-                <ImageThumbnail src={String(item.value)} alt={item.label} />
-              ) : item.isBadge ? (
-                item.type === "priority" ? (
-                  renderPriorityBadge(item.value, isDark)
+      {/* Full-Width Evidence / Remarks / Screenshot Sections */}
+      {bottomSections.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "14px" }}>
+          {bottomSections.map((sec, idx) => (
+            <div
+              key={idx}
+              style={{
+                background: subtleBg,
+                border: `1px solid ${cardBorder}`,
+                borderRadius: "10px",
+                padding: "10px 14px",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: "10.5px",
+                  color: mutedColor,
+                  fontWeight: 700,
+                  letterSpacing: "0.05em",
+                  textTransform: "uppercase",
+                  marginBottom: "4px",
+                }}
+              >
+                {sec.label}
+              </div>
+              <div style={{ fontSize: "12.5px", fontWeight: 600, color: textColor, wordBreak: "break-word", lineHeight: "1.45" }}>
+                {String(sec.value).includes("data:image/") ? (
+                  <ImageThumbnail src={String(sec.value)} alt={sec.label} />
                 ) : (
-                  renderStatusBadge(item.value, isDark)
-                )
-              ) : item.isCode ? (
-                <code style={{ background: codeBg, border: `1px solid ${codeBorder}`, padding: "2px 6px", borderRadius: "5px", fontSize: "11.5px", color: textColor, fontWeight: 600 }}>
-                  {String(item.value)}
-                </code>
-              ) : (
-                String(item.value)
-              )}
+                  String(sec.value)
+                )}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

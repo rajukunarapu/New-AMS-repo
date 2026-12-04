@@ -9,7 +9,7 @@ export default function DraftSimilarTickets({ message }) {
   const active = Boolean(activeTicketDraft) && draftMessageId === message.id;
   const isDetailResponse = message.text === "Complete recorded ticket evidence.";
   const run = (action, id) => askNeoAI(
-    action === "search" ? "Find similar closed tickets" : action === "view" ? "View closed ticket" : action === "edit" ? "Edit draft" : "Continue creating ticket",
+    action === "search" ? "Find similar tickets(Closed)" : action === "view" ? "View closed ticket" : action === "edit" ? "Edit draft" : "Continue creating ticket",
     null, action, id
   );
   if (!["ticket_preview", "draft_similar"].includes(message.actionType)) return null;

@@ -869,6 +869,8 @@ const CustomerPage = () => {
         setSearchText={setSearchText}
         searchText={searchText}
         onNotificationClick={() => setActiveNav("notifications")}
+        isHome={activeNav === "portal"}
+        onHomeClick={() => setActiveNav("portal")}
       />
 
       {/* ── Main Layout (Sidebar + Content) ── */}

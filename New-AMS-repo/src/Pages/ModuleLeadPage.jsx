@@ -659,7 +659,13 @@ const ModuleLeadPage = () => {
   return (
     <div className="mlp-container">
       {/* ── Sticky Topbar ── */}
-      <TopBar searchText={searchText} setSearchText={setSearchText} onNotificationClick={() => handleNavClick("notifications")} />
+      <TopBar
+        searchText={searchText}
+        setSearchText={setSearchText}
+        onNotificationClick={() => handleNavClick("notifications")}
+        isHome={activeNav === "dashboard"}
+        onHomeClick={() => handleNavClick("dashboard")}
+      />
 
       {/* ── Main Layout (Sidebar + Content) ── */}
       <div className="mlp-body-layout">

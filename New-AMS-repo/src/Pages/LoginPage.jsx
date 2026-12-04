@@ -110,6 +110,7 @@ const LoginPage = () => {
 
         localStorage.setItem("userEmail", email.trim());
         localStorage.setItem("userModule", response.data?.module || "");
+        localStorage.setItem("userClientName", response.data?.userClientName || "");
         localStorage.setItem("token", response.token);
         localStorage.setItem("tokenTime", Date.now().toString());
         if (returnedUserId !== null && returnedUserId !== undefined && returnedUserId !== "") {
@@ -208,11 +209,11 @@ const LoginPage = () => {
 
           {/* 3 Feature Cards */}
           <div className="lp-feature-cards-grid">
-            {/* Card 1: Single sign-on */}
+            {/* Card 1: Neo AI Assistant */}
             <div className="lp-feature-card">
               <div className="lp-feature-card-top">
                 <svg className="lp-feature-shield-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z" />
                 </svg>
                 <svg className="lp-feature-check-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                   <polyline points="20 6 9 17 4 12" />
@@ -222,22 +223,24 @@ const LoginPage = () => {
               <div className="lp-feature-card-desc">Describe your issue in plain words. AI creates the ticket for you.</div>
             </div>
 
-            {/* Card 2: Audit ready */}
+            {/* Card 2: SLA Monitoring Agent */}
             <div className="lp-feature-card">
               <div className="lp-feature-card-top">
                 <svg className="lp-feature-shield-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <circle cx="12" cy="12" r="9" />
+                  <polyline points="12 7 12 12 15.5 14" />
                 </svg>
               </div>
               <div className="lp-feature-card-title">SLA Monitoring Agent</div>
               <div className="lp-feature-card-desc">AI Agent Tracks every ticket and alerts you before an SLA is missed.</div>
             </div>
 
-            {/* Card 3: Smart access */}
+            {/* Card 3: Smart Ticket Search */}
             <div className="lp-feature-card">
               <div className="lp-feature-card-top">
                 <svg className="lp-feature-shield-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#34d399" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
                 </svg>
               </div>
               <div className="lp-feature-card-title">Smart Ticket Search</div>
@@ -416,9 +419,9 @@ const LoginPage = () => {
               Use another console
             </button> */}
 
-            {scopeLabel && (
+            {/* {scopeLabel && (
               <p className="lp-scope-hint">{scopeLabel}</p>
-            )}
+            )} */}
           </form>
 
           {/* Bottom Help Text */}

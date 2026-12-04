@@ -632,6 +632,8 @@ const ConsultantPage = () => {
         setSearchText={setSearchText}
         searchText={searchText}
         onNotificationClick={() => handleNavClick("notifications")}
+        isHome={activeNav === "dashboard"}
+        onHomeClick={() => handleNavClick("dashboard")}
       />
 
       {/* ── Main Layout (Sidebar + Content) ── */}

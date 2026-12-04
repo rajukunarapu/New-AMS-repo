@@ -451,7 +451,7 @@ export default function AMSTicketDraft({ message }) {
                 className="neoai-draft-btn-outline"
                 startIcon={<SearchOutlined fontSize="small" />}
                 disabled={busy}
-                onClick={() => askNeoAI("Find similar closed tickets", null, "search")}
+                onClick={() => askNeoAI("Find similar tickets(Closed)", null, "search")}
               >
                 Find Similar Tickets
               </Button>

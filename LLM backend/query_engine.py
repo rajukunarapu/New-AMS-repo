@@ -228,7 +228,7 @@ def normalize_ticket_record(row: dict) -> dict:
     r = dict(row)
 
     # 1. Description mapping
-    desc_val = r.get("descriptionofTicket") or r.get("description") or r.get("name") or ""
+    desc_val = r.get("descriptionofTicket") or r.get("description") or ""
     r["descriptionofTicket"] = desc_val
     r["description"] = desc_val
 
@@ -294,7 +294,19 @@ def normalize_ticket_record(row: dict) -> dict:
     r["remarks"] = r.get("remarks") or res_val
 
     # 8. Assignee mapping
-    ass_val = r.get("assignee") or r.get("assignedTo") or r.get("assignedtoName") or r.get("technician") or ""
+    ass_val = (
+        r.get("assignee")
+        or r.get("assignedTo")
+        or r.get("assignedtoName")
+        or r.get("consultantName")
+        or r.get("assignedConsultant")
+        or r.get("responsibleBy")
+        or r.get("name")
+        or r.get("technician")
+        or ""
+    )
+    if str(ass_val).strip().isdecimal() or "@" in str(ass_val):
+        ass_val = ""
     r["assignee"] = ass_val
 
     return r
@@ -1589,10 +1601,11 @@ def execute_query_plan(tickets_data, plan):
     # 1. Filter by specific Ticket Number if present
     t_no = plan.get("detected_ticket_no")
     if t_no:
+        target_t_no = str(t_no).strip().lower()
         mask = result.apply(
-            lambda r: str(r.get("ticketNo", "")).lower() == str(t_no).lower()
-            or str(r.get("ticketId", "")).lower() == str(t_no).lower()
-            or str(r.get("txnId", "")).lower() == str(t_no).lower(),
+            lambda r: str(r.get("ticketNo", "")).strip().lower() == target_t_no
+            or str(r.get("ticketId", "")).strip().lower() == target_t_no
+            or str(r.get("txnId", "")).strip().lower() == target_t_no,
             axis=1
         )
         result = result[mask]

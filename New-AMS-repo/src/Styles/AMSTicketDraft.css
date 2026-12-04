@@ -274,6 +274,29 @@
   margin: 0 auto;
 }
 
+.neoai-draft-preview-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.neoai-draft-preview-close-btn:hover {
+  background: #dc2626;
+  transform: scale(1.05);
+}
+
 @container (max-width: 480px) {
   .neoai-draft-details {
     grid-template-columns: minmax(0, 1fr);

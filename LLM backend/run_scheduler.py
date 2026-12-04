@@ -56,7 +56,20 @@ def setup_logging():
     root_logger.addHandler(file_handler)
     root_logger.addHandler(console_handler)
 
-    logging.info(f"Logging initialized. Log file: {log_file}")
+    # Dedicated JSON token usage log file (logs/llm_tokens.log)
+    token_log_file = os.path.join(log_dir, "llm_tokens.log")
+    token_logger = logging.getLogger("LLM_USAGE")
+    token_logger.setLevel(logging.INFO)
+    for handler in list(token_logger.handlers):
+        token_logger.removeHandler(handler)
+    token_handler = RotatingFileHandler(
+        token_log_file, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8"
+    )
+    token_handler.setFormatter(logging.Formatter("[%(asctime)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
+    token_handler.setLevel(logging.INFO)
+    token_logger.addHandler(token_handler)
+
+    logging.info(f"Logging initialized. Log file: {log_file} | Token log file: {token_log_file}")
 
 
 async def main():

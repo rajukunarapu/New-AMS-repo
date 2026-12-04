@@ -35,14 +35,85 @@ const DEFAULT_PRIORITY_BY_TYPE = {
 };
 
 const MASTER_CLIENTS = [
-  "AAB", "ATG", "Karamtara Engineering Pvt Ltd", "BALAJI AMINES LIMITED",
-  "ACSEN HyVeg Pvt Ltd", "AJAX Engineering Pvt Ltd", "Ananth Technologies Pvt Ltd",
-  "Avon Cycles Limited", "Bajaj Sons", "Bharathi Cement", "CLOUD4C",
-  "Casagrand Builder Private Limited", "Chambal Fertilisers and Chemicals Ltd.",
-  "DIMO Lanka", "Dixon", "Electrosteel Castings Limited", "HFCL LTD", "Heritage",
-  "Himedia Laboratories Pvt Ltd", "Jindal Steel & Power Ltd", "KIMS", "Phone Pe",
-  "Pitti Engineering Limited", "Premier Energies Limited", "Rockman",
-  "Shree Renuka Sugars Ltd", "UML", "Wavin",
+  "AAB",
+  "ACSEN HyVeg Pvt Ltd",
+  "AJAX Engineering Pvt Ltd",
+  "Ananth Technologies Pvt Ltd",
+  "Associated Broadcasting Company Pvt. Ltd _ TV 9",
+  "ATG",
+  "Avaada Energy Private Limited",
+  "Avon Cycles Limited",
+  "Bajaj Sons",
+  "BALAJI AMINES LIMITED",
+  "Bharathi Cement",
+  "BirlaNU",
+  "Casagrand Builder Private Limited",
+  "Ceylon Petroleum Storage Terminals Limited",
+  "Chambal Fertilisers and Chemicals Ltd.",
+  "CLOUD4C",
+  "Deevyashakti India Private Limited",
+  "Dhampur Bio Organics",
+  "DIMO Lanka",
+  "Dixon",
+  "E. B. CREASY & CO., PLC",
+  "Electrosteel Castings Limited",
+  "Eros International Media Ltd",
+  "ETG World",
+  "Ginni International Ltd",
+  "GNA Gears Limited",
+  "GRANULES INDIA LIMITED",
+  "GVK BIO",
+  "Heritage",
+  "HFCL LTD",
+  "Himedia Laboratories Pvt Ltd",
+  "ICPL-Indus Coffee",
+  "IndoEnviro",
+  "Integrated Cleanroom Technologies Private Limited",
+  "Jindal Steel & Power Ltd",
+  "JK Agri Genetics Ltd",
+  "Kaleesuwari Refinery Private limited",
+  "Karamtara Engineering Pvt Ltd",
+  "KIMS",
+  "Lanco anpara power limited",
+  "Lankem Ceylon PLC",
+  "Lloyds Metals",
+  "Luxor Writing Instruments Pvt Ltd",
+  "Mahyco",
+  "MDG-MedGenome Labs",
+  "Medreich Ltd",
+  "MEGHALAYA CEMENTS LTD",
+  "MERLINHAWK AEROSPACE PVT.LTD",
+  "Midwest Granite Pvt Ltd",
+  "MYK LATICRETE",
+  "Navabharat Limited",
+  "NEULAND LABS",
+  "NTF India Pvt. Ltd.",
+  "Organic India Pvt Ltd",
+  "ORIENT CEMENT LIMITED",
+  "Patil rail infrastructure private limited",
+  "Phone Pe",
+  "Pitti Engineering Limited",
+  "PIX Transmissions Limited",
+  "Premier Energies Limited",
+  "Priya Foods Ltd",
+  "Puzzolana Machinery Fabricators LLP",
+  "Ramky Enviro Engineers Limited",
+  "RE Sustainability limited",
+  "Rockman",
+  "Sangkaj Group",
+  "SAURASHTRA CEMENT LIMITED",
+  "SeedWorks International Pvt Ltd",
+  "Shree Renuka Sugars Ltd",
+  "SUDHAKAR PIPES AND FITTINGS",
+  "SUPREME NONWOVEN INDUSTRIES PVT LTD",
+  "THRIVENI EARTH MOVERS PVT LTD",
+  "Tilak Nagar Industries",
+  "UML",
+  "Vectus Industries Limited",
+  "Vista Furnishing Limited",
+  "VPL-Vectus Polymers Pvt Ltd",
+  "WAVE INFRA",
+  "Wavin",
 ];
 
 const priorities = {
@@ -452,10 +523,32 @@ export default function AMSTicketDraft({ message }) {
 
       {attachment?.src && (
         <Dialog open={viewing} onClose={() => setViewing(false)} fullWidth maxWidth="lg" aria-label="Screenshot preview">
-          <DialogTitle>{attachment.name}</DialogTitle>
-          <DialogContent>
+          <DialogTitle
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 1.5,
+              borderBottom: "1px solid #e2e8f0",
+              py: 1.5,
+              px: 2.5,
+            }}
+          >
+            <span style={{ fontSize: "1rem", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {attachment.name}
+            </span>
+            <button
+              type="button"
+              className="neoai-draft-preview-close-btn"
+              onClick={() => setViewing(false)}
+              aria-label="Close screenshot preview"
+              title="Close"
+            >
+              ✕
+            </button>
+          </DialogTitle>
+          <DialogContent sx={{ pt: 2, pb: 2.5 }}>
             <img className="neoai-draft-full-image" src={attachment.src} alt={attachment.name} />
-            <Button onClick={() => setViewing(false)}>Close</Button>
           </DialogContent>
         </Dialog>
       )}

@@ -149,6 +149,134 @@ def is_customer_email(email: Optional[str]) -> bool:
     return True
  
  
+def _is_same_customer_org(target: str, verified: str) -> bool:
+    t = (target or "").strip().casefold()
+    v = (verified or "").strip().casefold()
+    if not t or not v:
+        return False
+    if t == v:
+        return True
+    if len(t) <= 4:
+        return bool(re.search(r"\b" + re.escape(t) + r"\b", v))
+    return t in v or v in t
+
+
+async def _enforce_customer_query_scope(
+    ams: AMSApi,
+    request: ChatRequest,
+    decision: Dict[str, Any],
+    tickets_data: List[Dict[str, Any]],
+    email: str,
+) -> Optional[ChatResponse]:
+    """Ensure external customers cannot query other organizations or other organizations' tickets."""
+    verified_client = ""
+    if tickets_data:
+        verified_client = str(tickets_data[0].get("clientName") or "").strip()
+    if not verified_client:
+        try:
+            verified_client = str((await ams.get_client_company_name(email)) or "").strip()
+        except AMSUnauthorized:
+            raise
+        except Exception:
+            verified_client = ""
+
+    query_plan = decision.get("query_plan") or {}
+    analysis_plan = decision.get("analysis_plan") or {}
+    steps = analysis_plan.get("steps") if isinstance(analysis_plan, dict) else []
+
+    target_clients: List[str] = []
+    if query_plan.get("client"):
+        target_clients.append(str(query_plan["client"]))
+    if isinstance(steps, list):
+        for step in steps:
+            if isinstance(step, dict) and step.get("client"):
+                target_clients.append(str(step["client"]))
+
+    msg_l = str(request.message or "").lower()
+    for mc in MASTER_CLIENTS:
+        mc_clean = mc.strip()
+        if not mc_clean:
+            continue
+        if len(mc_clean) <= 4:
+            if re.search(r"\b" + re.escape(mc_clean.lower()) + r"\b", msg_l):
+                target_clients.append(mc_clean)
+        elif mc_clean.lower() in msg_l:
+            target_clients.append(mc_clean)
+
+    for target_client in target_clients:
+        if verified_client and not _is_same_customer_org(target_client, verified_client):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Ticket access is limited to your AMS organization ({verified_client}).",
+            )
+
+    requested_tickets: List[str] = []
+    if query_plan.get("ticket_no"):
+        requested_tickets.append(str(query_plan["ticket_no"]))
+    if isinstance(steps, list):
+        for step in steps:
+            if isinstance(step, dict) and (step.get("ticket") or step.get("ticket_no")):
+                requested_tickets.append(str(step.get("ticket") or step.get("ticket_no")))
+    for m_id in re.findall(r"\b[A-Z]{2,8}[-_]?\d{4,12}\b", str(request.message or ""), re.I):
+        requested_tickets.append(m_id)
+
+    visible_keys = {
+        str(row.get("ticketNo") or row.get("ticketId") or "").strip().upper()
+        for row in (tickets_data or [])
+        if row.get("ticketNo") or row.get("ticketId")
+    }
+    missing_tickets = [
+        t.strip().upper() for t in dict.fromkeys(requested_tickets)
+        if t.strip() and t.strip().upper() not in visible_keys
+    ]
+    if missing_tickets:
+        all_rows = []
+        try:
+            fetched = await ams.get_tickets(timeout=8)
+            if isinstance(fetched, list):
+                all_rows = fetched
+        except AMSUnauthorized:
+            raise
+        except Exception:
+            all_rows = []
+        all_keys = {
+            str(row.get("ticketNo") or row.get("ticketId") or "").strip().upper()
+            for row in all_rows
+            if isinstance(row, dict) and (row.get("ticketNo") or row.get("ticketId"))
+        }
+        visible_prefixes = {
+            m.group(1).upper()
+            for k in visible_keys
+            if (m := re.match(r"^([A-Z]{2,8})\d", k))
+        }
+        other_prefix = bool(
+            visible_prefixes
+            and any(
+                (m := re.match(r"^([A-Z]{2,8})\d", t_id)) and m.group(1).upper() not in visible_prefixes
+                for t_id in missing_tickets
+            )
+        )
+        if any(t_id in all_keys for t_id in missing_tickets) or other_prefix:
+            org_suffix = f" ({verified_client})" if verified_client else ""
+            raise HTTPException(
+                status_code=403,
+                detail=f"Ticket access is limited to your AMS organization{org_suffix}.",
+            )
+
+    if not tickets_data:
+        remember_query_results(email, request.session_id, [])
+        return ChatResponse(
+            success=True,
+            response="No tickets were found for your AMS organization.",
+            data=[],
+            count=0,
+            action_type="query",
+        )
+    if query_plan and verified_client:
+        query_plan["client"] = verified_client
+    return None
+
+
 class ChatService:
     @staticmethod
     async def process_chat(request: ChatRequest) -> ChatResponse:
@@ -213,6 +341,10 @@ class ChatService:
                 )
                 if role == "restricted":
                     raise HTTPException(status_code=403, detail="AMS customer organization could not be verified.")
+                if role == "customer":
+                    customer_early = await _enforce_customer_query_scope(ams, request, decision, visible, email)
+                    if customer_early is not None:
+                        return customer_early
                 analysis = await _run_read_analysis(
                     decision["analysis_plan"], ams, visible, role, mode, email, request.session_id, question=request.message,
                 )
@@ -655,17 +787,9 @@ class ChatService:
                     raise HTTPException(status_code=403, detail="AMS customer organization could not be verified.")
                 query_plan = decision.get("query_plan") or {}
                 if role == "customer":
-                    if not tickets_data:
-                        remember_query_results(email, request.session_id, [])
-                        return ChatResponse(
-                            success=True, response="No tickets were found for your AMS organization.",
-                            data=[], count=0, action_type="query",
-                        )
-                    verified_client = tickets_data[0]["clientName"]
-                    target_client = query_plan.get("client")
-                    if target_client and str(target_client).strip().casefold() != verified_client.strip().casefold():
-                        raise HTTPException(status_code=403, detail="Ticket access is limited to your AMS organization.")
-                    query_plan["client"] = verified_client
+                    customer_early = await _enforce_customer_query_scope(ams, request, decision, tickets_data, email)
+                    if customer_early is not None:
+                        return customer_early
 
                 if references_previous_results(request.message):
                     tickets_data = previous_result_scope(email, request.session_id, tickets_data or [])

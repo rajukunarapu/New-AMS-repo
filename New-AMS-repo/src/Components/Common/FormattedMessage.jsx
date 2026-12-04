@@ -333,8 +333,6 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
   const codeBg = isDark ? "rgba(255, 255, 255, 0.06)" : "#f8fafc";
   const codeBorder = isDark ? "#334155" : "#e2e8f0";
   const accentColor = isDark ? "#34d399" : "#047857";
-  const accentBg = isDark ? "rgba(16, 185, 129, 0.14)" : "#ecfdf5";
-  const accentBorder = isDark ? "rgba(52, 211, 153, 0.35)" : "#a7f3d0";
 
   const formatDateOnly = (raw) => {
     const datePart = String(raw || "").split("T")[0].trim();
@@ -344,31 +342,98 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
     return parsed.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
   };
 
-  const extracted = [];
-  const processedKeys = new Set();
+  const ticketIdVal = getFieldValue(ticket, ["ticketNo", "ticketId", "txnId", "id"]) || "Ticket Details";
+  const ticketStatusVal = getFieldValue(ticket, ["ticketStatus", "status", "ticketStaus"]);
+  const txnIdVal = getFieldValue(ticket, ["txnId"]);
+  const amsVal = getFieldValue(ticket, ["ams"]);
+  const assignedGroupVal = getFieldValue(ticket, ["assigntogroup", "group"]);
   const remarksVal = getFieldValue(ticket, ["remarks"]);
+  const reportedDateVal = getFieldValue(ticket, ["reportedon", "createddate"]);
+  const reportedTimeVal = getFieldValue(ticket, ["reportedontime"]);
 
-  STANDARD_LABELS.forEach((def) => {
+  const processedKeys = new Set([
+    "ticketNo", "ticketId", "id", "number",
+    "ticketStatus", "status", "ticketStaus",
+    "txnId", "ams",
+    "reportedon", "createddate", "reportedontime",
+  ]);
+
+  const topSections = [];
+  const gridItems = [];
+  const bottomSections = [];
+
+  // Description goes cleanly right under the header
+  const descDef = STANDARD_LABELS.find((d) => d.label === "Description");
+  const descVal = descDef ? getFieldValue(ticket, descDef.keys) : null;
+  if (descVal !== null) {
+    topSections.push({ label: "Description", value: descVal });
+    descDef.keys.forEach((k) => processedKeys.add(k));
+  }
+
+  // Ordered compact grid labels (excluding header/combined/full-width fields)
+  const gridLabelsOrder = [
+    "Client Name",
+    "Priority",
+    "Type of Ticket",
+    "Assigned Group",
+    "Module",
+    "Assignee",
+    "Reported By",
+    "Reporter Email",
+    "Outcome",
+  ];
+
+  gridLabelsOrder.forEach((targetLabel) => {
+    const def = STANDARD_LABELS.find((d) => d.label === targetLabel);
+    if (!def) return;
     const val = getFieldValue(ticket, def.keys);
-    if (val !== null) {
-      if (def.label === "Resolution" && remarksVal && String(val).trim() === String(remarksVal).trim()) {
-        def.keys.forEach((k) => processedKeys.add(k));
-        return;
-      }
-      extracted.push({
-        label: def.label,
-        value: def.isDate ? formatDateOnly(val) : val,
-        isBadge: def.isBadge,
-        type: def.type,
-        isCode: def.isCode,
-        isAccent: def.isAccent,
-        isFullWidth: def.isFullWidth,
-      });
-      def.keys.forEach((k) => processedKeys.add(k));
+    def.keys.forEach((k) => processedKeys.add(k));
+    if (val === null) return;
+    if (
+      targetLabel === "Module" &&
+      assignedGroupVal &&
+      String(val).trim().toLowerCase() === String(assignedGroupVal).trim().toLowerCase()
+    ) {
+      return;
     }
+    gridItems.push({
+      label: def.label,
+      value: val,
+      isBadge: def.isBadge,
+      type: def.type,
+      isCode: def.isCode,
+    });
   });
 
-  const hasAssignee = Boolean(getFieldValue(ticket, ["assignee", "assignedTo", "assignedtoName", "consultantName", "assignedConsultant", "responsibleBy", "name", "technician"]));
+  if (reportedDateVal || (reportedTimeVal && reportedTimeVal !== "00:00:00")) {
+    const formattedDate = reportedDateVal ? formatDateOnly(reportedDateVal) : "";
+    const timePart = reportedTimeVal && reportedTimeVal !== "00:00:00" ? String(reportedTimeVal).trim() : "";
+    const combined = [formattedDate, timePart].filter(Boolean).join(", ");
+    if (combined) {
+      gridItems.push({
+        label: "Reported On",
+        value: combined,
+        isCode: true,
+      });
+    }
+  }
+
+  // Full-width bottom evidence sections
+  ["Remarks / Notes", "Resolution", "Root Cause", "Closing Note", "Screenshot / Attachment"].forEach((targetLabel) => {
+    const def = STANDARD_LABELS.find((d) => d.label === targetLabel);
+    if (!def) return;
+    const val = getFieldValue(ticket, def.keys);
+    def.keys.forEach((k) => processedKeys.add(k));
+    if (val === null) return;
+    if (targetLabel === "Resolution" && remarksVal && String(val).trim() === String(remarksVal).trim()) {
+      return;
+    }
+    bottomSections.push({ label: def.label, value: val });
+  });
+
+  const hasAssignee = Boolean(
+    getFieldValue(ticket, ["assignee", "assignedTo", "assignedtoName", "consultantName", "assignedConsultant", "responsibleBy", "name", "technician"])
+  );
 
   Object.keys(ticket).forEach((k) => {
     if (k === "assignment_note" && hasAssignee) return;
@@ -379,18 +444,14 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
         .replace(/\s+/g, " ")
         .trim()
         .replace(/^./, (str) => str.toUpperCase());
-      extracted.push({
-        label: humanLabel,
-        value: ticket[k],
-        isBadge: false,
-        isCode: false,
-        isFullWidth: String(ticket[k]).length > 40,
-      });
+      const strVal = String(ticket[k]);
+      if (strVal.length > 40 || strVal.includes("data:image/")) {
+        bottomSections.push({ label: humanLabel, value: ticket[k] });
+      } else {
+        gridItems.push({ label: humanLabel, value: ticket[k], isBadge: false, isCode: false });
+      }
     }
   });
-
-  const ticketIdVal = getFieldValue(ticket, ["ticketNo", "ticketId", "txnId", "id"]) || "Ticket Details";
-  const ticketStatusVal = getFieldValue(ticket, ["ticketStatus", "status", "ticketStaus"]);
 
   return (
     <div
@@ -400,12 +461,12 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
         background: cardBg,
         border: `1px solid ${cardBorder}`,
         borderRadius: "14px",
-        padding: "18px 22px",
+        padding: "16px 20px",
         boxShadow: isDark ? "0 4px 14px rgba(0, 0, 0, 0.35)" : "0 2px 10px rgba(15, 23, 42, 0.05)",
         color: textColor,
       }}
     >
-      {/* Card Header */}
+      {/* Card Header: Ticket ID + System/TXN chips + Status Badge */}
       <div
         style={{
           display: "flex",
@@ -413,91 +474,187 @@ export const SingleTicketCard = ({ ticket, title = null }) => {
           alignItems: "center",
           justifyContent: "space-between",
           gap: "10px",
-          marginBottom: "16px",
+          marginBottom: "14px",
           paddingBottom: "12px",
           borderBottom: `1px solid ${cardBorder}`,
         }}
       >
-        <div style={{ fontWeight: 700, fontSize: "15px", color: textColor }}>
-          {title || (
-            <>
-              Ticket: <span style={{ color: accentColor }}>{ticketIdVal}</span>
-            </>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <span style={{ fontWeight: 700, fontSize: "15px", color: textColor }}>
+            {title || (
+              <>
+                Ticket: <span style={{ color: accentColor }}>{ticketIdVal}</span>
+              </>
+            )}
+          </span>
+          {amsVal && (
+            <span
+              style={{
+                fontSize: "11px",
+                fontWeight: 600,
+                color: mutedColor,
+                background: subtleBg,
+                border: `1px solid ${cardBorder}`,
+                padding: "2px 8px",
+                borderRadius: "999px",
+              }}
+            >
+              {String(amsVal)}
+            </span>
+          )}
+          {txnIdVal && String(txnIdVal) !== String(ticketIdVal) && (
+            <span
+              style={{
+                fontSize: "11px",
+                fontWeight: 600,
+                color: mutedColor,
+                background: subtleBg,
+                border: `1px solid ${cardBorder}`,
+                padding: "2px 8px",
+                borderRadius: "999px",
+              }}
+            >
+              TXN #{String(txnIdVal)}
+            </span>
           )}
         </div>
         {ticketStatusVal && renderStatusBadge(ticketStatusVal, isDark)}
       </div>
 
-      {/* Multi-Column Structured Grid */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-          gap: "14px 18px",
-          fontSize: "12.5px",
-          color: textColor,
-        }}
-      >
-        {extracted.map((item, idx) => (
+      {/* Prominent Description */}
+      {topSections.map((sec, idx) => (
+        <div
+          key={idx}
+          style={{
+            marginBottom: "14px",
+            background: subtleBg,
+            border: `1px solid ${cardBorder}`,
+            borderRadius: "10px",
+            padding: "10px 14px",
+          }}
+        >
           <div
-            key={idx}
             style={{
-              gridColumn: item.isFullWidth ? "1 / -1" : "span 1",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-start",
-              gap: "5px",
-              background: item.isFullWidth ? subtleBg : "transparent",
-              padding: item.isFullWidth ? "11px 14px" : "0",
-              borderRadius: item.isFullWidth ? "10px" : "0",
-              border: item.isFullWidth ? `1px solid ${cardBorder}` : "none",
-              minWidth: 0,
+              fontSize: "10.5px",
+              color: mutedColor,
+              fontWeight: 700,
+              letterSpacing: "0.05em",
+              textTransform: "uppercase",
+              marginBottom: "4px",
             }}
           >
+            {sec.label}
+          </div>
+          <div style={{ fontSize: "13.5px", fontWeight: 600, color: textColor, lineHeight: "1.45", wordBreak: "break-word" }}>
+            {String(sec.value)}
+          </div>
+        </div>
+      ))}
+
+      {/* Balanced 4-Column Metadata Grid */}
+      {gridItems.length > 0 && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(195px, 1fr))",
+            gap: "12px 18px",
+            fontSize: "12.5px",
+            color: textColor,
+          }}
+        >
+          {gridItems.map((item, idx) => (
             <div
+              key={idx}
               style={{
-                fontSize: "10.5px",
-                color: mutedColor,
-                fontWeight: 700,
-                letterSpacing: "0.05em",
-                textTransform: "uppercase",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                gap: "4px",
+                minWidth: 0,
               }}
             >
-              {item.label}
-            </div>
-            <div style={{ color: textColor, fontWeight: 600, wordBreak: "break-word", lineHeight: "1.45", width: "100%" }}>
-              {String(item.value).includes("data:image/") ? (
-                <ImageThumbnail src={String(item.value)} alt={item.label} />
-              ) : item.isBadge ? (
-                item.type === "priority" ? (
-                  renderPriorityBadge(item.value, isDark)
+              <div
+                style={{
+                  fontSize: "10.5px",
+                  color: mutedColor,
+                  fontWeight: 700,
+                  letterSpacing: "0.05em",
+                  textTransform: "uppercase",
+                }}
+              >
+                {item.label}
+              </div>
+              <div style={{ color: textColor, fontWeight: 600, wordBreak: "break-word", lineHeight: "1.4", width: "100%" }}>
+                {String(item.value).includes("data:image/") ? (
+                  <ImageThumbnail src={String(item.value)} alt={item.label} />
+                ) : item.isBadge ? (
+                  item.type === "priority" ? (
+                    renderPriorityBadge(item.value, isDark)
+                  ) : (
+                    renderStatusBadge(item.value, isDark)
+                  )
+                ) : item.isCode ? (
+                  <code
+                    style={{
+                      display: "inline-block",
+                      background: codeBg,
+                      border: `1px solid ${codeBorder}`,
+                      padding: "2px 8px",
+                      borderRadius: "6px",
+                      fontSize: "12px",
+                      color: textColor,
+                      fontWeight: 600,
+                      maxWidth: "100%",
+                      wordBreak: "break-word",
+                    }}
+                  >
+                    {String(item.value)}
+                  </code>
                 ) : (
-                  renderStatusBadge(item.value, isDark)
-                )
-              ) : item.isCode ? (
-                <code
-                  style={{
-                    display: "inline-block",
-                    background: item.isAccent ? accentBg : codeBg,
-                    border: `1px solid ${item.isAccent ? accentBorder : codeBorder}`,
-                    padding: "2px 8px",
-                    borderRadius: "6px",
-                    fontSize: "12px",
-                    color: item.isAccent ? accentColor : textColor,
-                    fontWeight: 700,
-                    maxWidth: "100%",
-                    wordBreak: "break-word",
-                  }}
-                >
-                  {String(item.value)}
-                </code>
-              ) : (
-                String(item.value)
-              )}
+                  String(item.value)
+                )}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
+
+      {/* Full-Width Evidence / Remarks / Screenshot Sections */}
+      {bottomSections.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "14px" }}>
+          {bottomSections.map((sec, idx) => (
+            <div
+              key={idx}
+              style={{
+                background: subtleBg,
+                border: `1px solid ${cardBorder}`,
+                borderRadius: "10px",
+                padding: "10px 14px",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: "10.5px",
+                  color: mutedColor,
+                  fontWeight: 700,
+                  letterSpacing: "0.05em",
+                  textTransform: "uppercase",
+                  marginBottom: "4px",
+                }}
+              >
+                {sec.label}
+              </div>
+              <div style={{ fontSize: "12.5px", fontWeight: 600, color: textColor, wordBreak: "break-word", lineHeight: "1.45" }}>
+                {String(sec.value).includes("data:image/") ? (
+                  <ImageThumbnail src={String(sec.value)} alt={sec.label} />
+                ) : (
+                  String(sec.value)
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

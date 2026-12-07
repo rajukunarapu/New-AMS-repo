@@ -11,10 +11,146 @@ import pytest
 
 import query_engine
 from models.schemas import ChatRequest
-from services import chat_orchestrator, chat_service
+from services import chat_orchestrator, chat_service, classification_service
 from services.conversation_store import ConversationStore, ReadResult
 from services.llm_context import compact_conversation_result, compact_json
 from services.llm_usage import feature, record_usage
+
+
+@pytest.mark.parametrize("email,locked_client", [
+    ("router-test@neovatic.com", None),
+    ("router-test@example.com", "Verified Org"),
+])
+def test_explicit_creation_keeps_preview_and_customer_scope(monkeypatch, email, locked_client):
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", "on")
+    if locked_client:
+        monkeypatch.setitem(chat_service._customer_client_cache, email, locked_client)
+    model = AsyncMock(return_value=compact_json({
+        "action": "CREATE_TICKET",
+        "ticket_fields": {"clientName": "AAB", "descriptionofTicket": "SAP login times out."},
+    }))
+    monkeypatch.setattr(chat_orchestrator, "_call_llm", model)
+    finalize = AsyncMock(side_effect=lambda draft, **kwargs: draft)
+    monkeypatch.setattr(chat_service, "finalize_draft_fields", finalize)
+    response = asyncio.run(chat_service.ChatService.process_chat(ChatRequest(
+        username=email, Bearer="test", session_id="short-create",
+        message="Please create a ticket for SAP login timing out.",
+    )))
+    assert response.action_type == "ticket_preview"
+    assert response.ticket_draft["descriptionofTicket"] == "SAP login times out."
+    assert response.ticket_draft["clientName"] == (locked_client or "AAB")
+    finalize.assert_awaited_once()
+    model.assert_awaited_once()
+    instruction = model.await_args.kwargs["system_instruction"]
+    if locked_client:
+        assert len(instruction) > 16000
+    else:
+        assert instruction == chat_orchestrator.ORCHESTRATOR_SYSTEM_INSTRUCTION
+
+
+@pytest.mark.parametrize("question", [
+    "Show me the tickets I created last month",
+    "Hi, show my open tickets.",
+    "What can you do? Show my open tickets.",
+    "Create a ticket for the SAP error after checking for duplicates",
+    "Create a ticket for the SAP error. Show my open tickets.",
+])
+def test_read_and_compound_requests_keep_full_prompt(monkeypatch, question):
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", "on")
+    model = AsyncMock(return_value=compact_json({
+        "action": "QUERY_TICKETS",
+        "analysis_plan": {"steps": [{"operation": "count"}]},
+    }))
+    monkeypatch.setattr(chat_orchestrator, "_call_llm", model)
+    result = asyncio.run(chat_orchestrator.run_chat_orchestrator(question, prefer_short_prompt=True))
+    assert result["action"] == "QUERY_TICKETS"
+    model.assert_awaited_once()
+    assert len(model.await_args.kwargs["system_instruction"]) > 16000
+
+
+def test_short_prompt_retries_with_full_prompt_for_incomplete_draft(monkeypatch):
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", "on")
+    complete = {"action": "CREATE_TICKET", "ticket_fields": {"descriptionofTicket": "SAP login times out."}}
+    model = AsyncMock(side_effect=[compact_json({"action": "CREATE_TICKET"}), compact_json(complete)])
+    monkeypatch.setattr(chat_orchestrator, "_call_llm", model)
+    result = asyncio.run(chat_orchestrator.run_chat_orchestrator(
+        "Create a ticket for SAP login timing out.", prefer_short_prompt=True,
+    ))
+    assert result == complete
+    short, full = [call.kwargs["system_instruction"] for call in model.await_args_list]
+    assert len(full) - len(short) > 11000
+
+
+@pytest.mark.parametrize("question", ["Hello!", "What can you help me with?"])
+def test_standalone_chat_uses_short_prompt(monkeypatch, question):
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", "on")
+    reply = {"action": "CONVERSATIONAL", "conversational_response": "I can help with AMS tickets."}
+    model = AsyncMock(return_value=compact_json(reply))
+    monkeypatch.setattr(chat_orchestrator, "_call_llm", model)
+    response = asyncio.run(chat_service.ChatService.process_chat(ChatRequest(
+        username="router-test@neovatic.com", Bearer="test", session_id="short-chat",
+        message=question,
+    )))
+    assert response.action_type == "chat"
+    assert response.response == reply["conversational_response"]
+    model.assert_awaited_once()
+    assert model.await_args.kwargs["system_instruction"] == chat_orchestrator.ORCHESTRATOR_SYSTEM_INSTRUCTION
+
+
+def test_standalone_chat_retries_when_short_reply_picks_wrong_action(monkeypatch):
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", "on")
+    reply = {"action": "CONVERSATIONAL", "conversational_response": "Hello!"}
+    model = AsyncMock(side_effect=[compact_json({"action": "CREATE_TICKET"}), compact_json(reply)])
+    monkeypatch.setattr(chat_orchestrator, "_call_llm", model)
+    result = asyncio.run(chat_orchestrator.run_chat_orchestrator("Hi", prefer_short_prompt=True))
+    assert result == reply
+    short, full = [call.kwargs["system_instruction"] for call in model.await_args_list]
+    assert len(full) - len(short) > 11000
+
+
+def test_active_draft_greeting_keeps_existing_routing(monkeypatch):
+    monkeypatch.setenv("AMS_CHAT_ANALYSIS_MODE", "on")
+    draft_intent = AsyncMock(return_value=("unrelated", {}))
+    monkeypatch.setattr(chat_service, "analyze_user_intent_on_draft", draft_intent)
+    model = AsyncMock(return_value=compact_json({
+        "action": "CONVERSATIONAL", "conversational_response": "Hello!",
+    }))
+    monkeypatch.setattr(chat_orchestrator, "_call_llm", model)
+    response = asyncio.run(chat_service.ChatService.process_chat(ChatRequest(
+        username="router-test@neovatic.com", Bearer="test", session_id="active-draft-greeting",
+        message="Hello!", ticket_draft={"descriptionofTicket": "SAP login times out."},
+    )))
+    assert response.action_type == "chat"
+    draft_intent.assert_awaited_once()
+    model.assert_awaited_once()
+    assert len(model.await_args.kwargs["system_instruction"]) > 16000
+
+
+@pytest.mark.parametrize("draft_description,keeps_context", [
+    (" SAP login times out. ", False),
+    ("SAP login errors affect multiple users.", True),
+])
+def test_classifier_omits_only_duplicate_draft_description(monkeypatch, draft_description, keeps_context):
+    model = AsyncMock(return_value=compact_json({
+        "ticketType": "Incident", "confidence": 0.95, "requiresClarification": False,
+    }))
+    monkeypatch.setattr(classification_service, "_call_llm", model)
+    message = "SAP login times out."
+    result = asyncio.run(classification_service.TicketClassifier.classify_ticket_intent(
+        message, active_draft={"descriptionofTicket": draft_description},
+    ))
+    assert result["ticketType"] == "Incident"
+    assert result["confidence"] == 0.95
+    assert not result["requiresClarification"]
+    prompt = model.await_args.kwargs["prompt_text"]
+    assert prompt.count(message) == 1
+    assert ("ACTIVE DRAFT DESCRIPTION" in prompt) == keeps_context
+    if keeps_context:
+        assert draft_description in prompt
+    examples = prompt.split("REFERENCE FEW-SHOT EXAMPLES:\n")[1].split("\n\n")[0]
+    expected = classification_service.HISTORICAL_FEW_SHOT_EXAMPLES[:8]
+    assert json.loads(examples) == expected
+    assert len(examples) < len(json.dumps(expected, indent=2))
 
 
 def test_large_scope_is_compact_without_mutation_or_missing_set_names():

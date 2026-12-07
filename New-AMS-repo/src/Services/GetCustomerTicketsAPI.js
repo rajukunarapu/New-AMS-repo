@@ -5,7 +5,7 @@ export async function getCustomerTickets() {
     const response = await Axios.post(
       `${import.meta.env.VITE_API_URL}/Ticket/GetCustomerTickets`,
       {
-        emailid : localStorage.getItem('userEmail')
+        emailid : localStorage.getItem('userClientName')
       },
       {
         headers: {

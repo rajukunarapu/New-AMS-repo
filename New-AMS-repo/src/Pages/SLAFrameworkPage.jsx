@@ -56,6 +56,8 @@ const SLAFrameworkPage = () => {
         setSearchText={setSearchText}
         searchText={searchText}
         onNotificationClick={() => setActiveNav("notifications")}
+        isHome={activeNav === "framework-overview"}
+        onHomeClick={() => setActiveNav("framework-overview")}
       />
 
       {/* ── Main Layout (Sidebar + Content) ── */}

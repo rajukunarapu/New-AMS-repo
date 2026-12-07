@@ -56,7 +56,13 @@ const AdministratorPage = () => {
   return (
     <div className="adp-container">
       {/* ── Sticky Topbar ── */}
-      <TopBar setSearchText={setSearchText} searchText={searchText} onNotificationClick={() => setActiveNav("notifications")} />
+      <TopBar
+        setSearchText={setSearchText}
+        searchText={searchText}
+        onNotificationClick={() => setActiveNav("notifications")}
+        isHome={activeNav === "agent-health"}
+        onHomeClick={() => setActiveNav("agent-health")}
+      />
 
       {/* ── Main Layout (Sidebar + Content) ── */}
       <div className="adp-body-layout">

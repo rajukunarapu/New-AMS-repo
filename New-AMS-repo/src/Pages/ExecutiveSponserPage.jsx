@@ -50,7 +50,13 @@ const ExecutiveSponsorPage = () => {
   return (
     <div className="esp-container">
       {/* ── Sticky Topbar ── */}
-      <TopBar setSearchText={setSearchText} searchText={searchText} onNotificationClick={() => setActiveNav("notifications")} />
+      <TopBar
+        setSearchText={setSearchText}
+        searchText={searchText}
+        onNotificationClick={() => setActiveNav("notifications")}
+        isHome={activeNav === "dashboard"}
+        onHomeClick={() => setActiveNav("dashboard")}
+      />
 
       {/* ── Main Layout (Sidebar + Content) ── */}
       <div className="esp-body-layout">

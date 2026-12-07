@@ -329,6 +329,7 @@ class ChatService:
             decision = await run_chat_orchestrator(
                 request.message, history=request.history, user_email=request.username,
                 conversation_result=context,
+                prefer_short_prompt=not is_customer_email(request.username),
             )
             if isinstance(decision, dict) and decision.get("error"):
                 return ChatResponse(

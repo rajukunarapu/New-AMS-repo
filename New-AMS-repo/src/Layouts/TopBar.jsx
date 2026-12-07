@@ -112,21 +112,131 @@ const formatAvatarInitial = (emailStr) => {
     return clean.charAt(0).toUpperCase();
 };
 
-const TopBar = ({ setSearchText, searchText, onNotificationClick }) => {
+const TopBar = ({ setSearchText, searchText, onNotificationClick, isHome, onHomeClick }) => {
     const navigate = useNavigate();
     const location = useLocation();
 
     // Get the email from location state or localStorage
     const emailParam = location.state?.email || localStorage.getItem("userEmail") || "";
 
-    // Derive display name, initial, and console metadata
+    // Derive display name, initial, module, and console metadata
     const displayName = formatDisplayName(emailParam);
     const userInitial = formatAvatarInitial(emailParam);
+    const userModule = (localStorage.getItem("userModule") || localStorage.getItem("userClientName")).trim() || "Not Specified";
     const consoleInfo = getConsoleInfo(location.pathname);
 
-    // Profile card open state and ref for outside click
+    // Profile card open state, email copy state, and ref for outside click
     const [showProfile, setShowProfile] = useState(false);
+    const [copiedEmail, setCopiedEmail] = useState(false);
+    const [homeNotice, setHomeNotice] = useState(false);
     const profileRef = useRef(null);
+    const searchInputRef = useRef(null);
+    const homeNoticeTimerRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            if (homeNoticeTimerRef.current) clearTimeout(homeNoticeTimerRef.current);
+        };
+    }, []);
+
+    // In-page navigation history scoped strictly to the current route (location.pathname)
+    const routeHistoryRef = useRef({});
+    const isHistoryNavRef = useRef(false);
+    const [navState, setNavState] = useState({ canGoBack: false, canGoForward: false });
+
+    useEffect(() => {
+        const pathKey = (location.pathname || "/").toLowerCase();
+        const currentUrl = `${location.pathname}${location.search || ""}`;
+        const existing = routeHistoryRef.current[pathKey];
+
+        if (isHistoryNavRef.current) {
+            isHistoryNavRef.current = false;
+            if (existing) {
+                setNavState({
+                    canGoBack: existing.index > 0,
+                    canGoForward: existing.index < existing.entries.length - 1,
+                });
+                return;
+            }
+        }
+
+        if (!existing) {
+            routeHistoryRef.current[pathKey] = {
+                entries: [{ url: currentUrl, search: location.search || "" }],
+                index: 0,
+            };
+        } else {
+            const currentEntry = existing.entries[existing.index];
+            if (currentEntry?.url !== currentUrl) {
+                if (existing.entries.length === 1 && existing.index === 0 && existing.entries[0].search === "") {
+                    existing.entries[0] = { url: currentUrl, search: location.search || "" };
+                } else {
+                    const nextEntries = existing.entries.slice(0, existing.index + 1);
+                    nextEntries.push({ url: currentUrl, search: location.search || "" });
+                    existing.entries = nextEntries;
+                    existing.index = nextEntries.length - 1;
+                }
+            }
+        }
+
+        const updated = routeHistoryRef.current[pathKey];
+        setNavState({
+            canGoBack: updated.index > 0,
+            canGoForward: updated.index < updated.entries.length - 1,
+        });
+    }, [location.pathname, location.search]);
+
+    const handleInPageBack = () => {
+        const pathKey = (location.pathname || "/").toLowerCase();
+        const history = routeHistoryRef.current[pathKey];
+        if (!history || history.index <= 0) return;
+
+        history.index -= 1;
+        const target = history.entries[history.index];
+        isHistoryNavRef.current = true;
+        setNavState({
+            canGoBack: history.index > 0,
+            canGoForward: history.index < history.entries.length - 1,
+        });
+        navigate(target.url, { replace: true });
+    };
+
+    const handleInPageForward = () => {
+        const pathKey = (location.pathname || "/").toLowerCase();
+        const history = routeHistoryRef.current[pathKey];
+        if (!history || history.index >= history.entries.length - 1) return;
+
+        history.index += 1;
+        const target = history.entries[history.index];
+        isHistoryNavRef.current = true;
+        setNavState({
+            canGoBack: history.index > 0,
+            canGoForward: history.index < history.entries.length - 1,
+        });
+        navigate(target.url, { replace: true });
+    };
+
+    useEffect(() => {
+        const handleShortcut = (e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+                e.preventDefault();
+                searchInputRef.current?.focus();
+            }
+        };
+        document.addEventListener("keydown", handleShortcut);
+        return () => document.removeEventListener("keydown", handleShortcut);
+    }, []);
+
+    const handleCopyEmail = async () => {
+        if (!emailParam) return;
+        try {
+            await navigator.clipboard.writeText(emailParam);
+            setCopiedEmail(true);
+            setTimeout(() => setCopiedEmail(false), 1500);
+        } catch {
+            // Fallback ignored if clipboard permission is unavailable
+        }
+    };
 
     // Theme hook
     const { toggleTheme, isDark } = useTheme();
@@ -241,28 +351,147 @@ const TopBar = ({ setSearchText, searchText, onNotificationClick }) => {
         });
     };
 
+    const showAlreadyHomeMessage = () => {
+        setHomeNotice(true);
+        if (homeNoticeTimerRef.current) clearTimeout(homeNoticeTimerRef.current);
+        homeNoticeTimerRef.current = setTimeout(() => {
+            setHomeNotice(false);
+        }, 2200);
+    };
+
+    const handleHomeClick = () => {
+        const p = (location.pathname || "").toLowerCase();
+        const tabParam = new URLSearchParams(location.search).get("tab");
+        const fallbackIsHome =
+            (p.includes("consultant") && (tabParam === "dashboard" || (!tabParam && localStorage.getItem("consultantActiveNav") === "dashboard"))) ||
+            (p.includes("modulelead") && (tabParam === "dashboard" || (!tabParam && localStorage.getItem("moduleLeadActiveNav") === "dashboard")));
+
+        const alreadyAtHome = typeof isHome === "boolean" ? isHome : fallbackIsHome;
+        if (alreadyAtHome) {
+            showAlreadyHomeMessage();
+            return;
+        }
+
+        if (typeof onHomeClick === "function") {
+            onHomeClick();
+            return;
+        }
+
+        if (p.includes("consultant")) {
+            localStorage.setItem("consultantActiveNav", "dashboard");
+            navigate("/consultant?tab=dashboard");
+            return;
+        }
+        if (p.includes("modulelead")) {
+            localStorage.setItem("moduleLeadActiveNav", "dashboard");
+            navigate("/moduleLead?tab=dashboard");
+            return;
+        }
+        if (consoleInfo?.path) {
+            navigate(consoleInfo.path);
+            return;
+        }
+        navigate(localStorage.getItem("lastConsolePath") || "/");
+    };
+
     return (
         <>
+            {homeNotice && (
+                <div className="mlp-topbar-home-toast" role="status" aria-live="polite">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="10" />
+                        <line x1="12" y1="16" x2="12" y2="12" />
+                        <line x1="12" y1="8" x2="12.01" y2="8" />
+                    </svg>
+                    <span>You are already on the home page</span>
+                </div>
+            )}
             <header className="mlp-topbar">
-                {/* Left: Brand Logo & Title */}
-                <div className="mlp-topbar-brand" onClick={() => navigate("/")}>
-                    <NeovaticMark size={26} className="mlp-brand-logo" />
-                    <div className="mlp-brand-text">
-                        <span className="mlp-brand-name">Neo AI Service Desk</span>
-                        <span className="mlp-brand-tagline">UNDERSTOOD. GOVERNED. RESOLVED.</span>
+                {/* Left: Brand Logo & Navigation Pill */}
+                <div className="mlp-topbar-left">
+                    <div className="mlp-topbar-brand" onClick={handleHomeClick}>
+                        <NeovaticMark size={26} className="mlp-brand-logo" />
+                        <div className="mlp-brand-text">
+                            <span className="mlp-brand-name">Neo AI Service Desk</span>
+                            <span className="mlp-brand-tagline">UNDERSTOOD. GOVERNED. RESOLVED.</span>
+                        </div>
+                    </div>
+
+                    <span className="mlp-topbar-divider" aria-hidden="true" />
+
+                    <div className="mlp-topbar-nav-pill" role="group" aria-label="Page navigation">
+                        <button
+                            type="button"
+                            className="mlp-topbar-nav-btn mlp-topbar-nav-home"
+                            title="Home"
+                            onClick={handleHomeClick}
+                        >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                                <polyline points="9 22 9 12 15 12 15 22" />
+                            </svg>
+                        </button>
+
+                        <span className="mlp-topbar-nav-sep" aria-hidden="true" />
+
+                        <button
+                            type="button"
+                            className="mlp-topbar-nav-btn"
+                            title="Back"
+                            disabled={!navState.canGoBack}
+                            onClick={handleInPageBack}
+                        >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="15 18 9 12 15 6" />
+                            </svg>
+                        </button>
+
+                        <button
+                            type="button"
+                            className="mlp-topbar-nav-btn"
+                            title="Forward"
+                            disabled={!navState.canGoForward}
+                            onClick={handleInPageForward}
+                        >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="9 18 15 12 9 6" />
+                            </svg>
+                        </button>
                     </div>
                 </div>
 
-                {/* Center: Action Icons & Search */}
+                {/* Center: Search */}
                 <div className="mlp-topbar-center">
-                    {/* notifications */}
+                    <div className="mlp-search-box" onClick={() => searchInputRef.current?.focus()}>
+                        <span className="mlp-search-icon">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <circle cx="11" cy="11" r="8" />
+                                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                            </svg>
+                        </span>
+                        <input
+                            ref={searchInputRef}
+                            type="text"
+                            className="mlp-search-input"
+                            placeholder="Search tickets, customers, modules..."
+                            value={searchText}
+                            onChange={(e) => setSearchText(e.target.value)}
+                        />
+                        <kbd className="mlp-search-kbd" title="Press Ctrl+K or ⌘K to search">
+                            ⌘K
+                        </kbd>
+                    </div>
+                </div>
+
+                {/* Right: Notifications & User Avatar with Profile Popover */}
+                <div className="mlp-topbar-right" ref={profileRef}>
                     <button
                         type="button"
-                        className="mlp-icon-btn mlp-notif-icon-btn"
+                        className="mlp-notif-icon-btn"
                         title="Notifications"
                         onClick={handleNotificationClick}
                     >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                             <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                         </svg>
@@ -272,49 +501,6 @@ const TopBar = ({ setSearchText, searchText, onNotificationClick }) => {
                             </span>
                         )}
                     </button>
-
-                    {/* Home */}
-                    <button type="button" className="mlp-icon-btn" title="Home" onClick={() => navigate("/")}>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                            <polyline points="9 22 9 12 15 12 15 22" />
-                        </svg>
-                    </button>
-
-                    {/* Back*/}
-                    <button type="button" className="mlp-icon-btn" title="Back" onClick={() => navigate(-1)}>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="15 18 9 12 15 6" />
-                        </svg>
-                    </button>
-
-                    {/* Forward */}
-                    <button type="button" className="mlp-icon-btn" title="Forward" onClick={() => navigate(1)}>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="9 18 15 12 9 6" />
-                        </svg>
-                    </button>
-
-                    {/* Search bar */}
-                    <div className="mlp-search-box">
-                        <span className="mlp-search-icon">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <circle cx="11" cy="11" r="8" />
-                                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                            </svg>
-                        </span>
-                        <input
-                            type="text"
-                            className="mlp-search-input"
-                            placeholder="Search tickets, customers, modules"
-                            value={searchText}
-                            onChange={(e) => setSearchText(e.target.value)}
-                        />
-                    </div>
-                </div>
-
-                {/* Right: Theme toggle & User Avatar with Profile Popover */}
-                <div className="mlp-topbar-right" ref={profileRef}>
                     {/* Toggle Theme */}
                     {/* <button
                         type="button"
@@ -343,35 +529,73 @@ const TopBar = ({ setSearchText, searchText, onNotificationClick }) => {
 
                     {/* Avatar Badge & Profile Popover Card */}
                     <div className="mlp-avatar-wrapper">
-                        <div
-                            className={`mlp-avatar-badge ${showProfile ? "active" : ""}`}
+                        <button
+                            type="button"
+                            className={`mlp-avatar-trigger ${showProfile ? "active" : ""}`}
                             title={displayName}
                             onClick={() => setShowProfile((prev) => !prev)}
-                            role="button"
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    setShowProfile((prev) => !prev);
-                                }
-                            }}
+                            aria-expanded={showProfile}
                         >
-                            {userInitial}
-                        </div>
+                            <span className="mlp-avatar-badge">{userInitial}</span>
+                            <span className="mlp-avatar-name">{displayName}</span>
+                            <svg
+                                className={`mlp-avatar-chevron ${showProfile ? "open" : ""}`}
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                            >
+                                <polyline points="6 9 12 15 18 9" />
+                            </svg>
+                        </button>
 
                         {/* Popover Card */}
                         {showProfile && (
                             <div className="mlp-profile-card" onClick={(e) => e.stopPropagation()}>
                                 <div className="mlp-profile-header">
                                     <h4 className="mlp-profile-name">{displayName}</h4>
-                                    <span className="mlp-profile-role">{}</span>
-                                    <span className="mlp-profile-email">{emailParam}</span>
+                                    <div className="mlp-profile-email-row">
+                                        <span className="mlp-profile-email">{emailParam}</span>
+                                        {emailParam && (
+                                            <button
+                                                type="button"
+                                                className={`mlp-profile-copy-btn ${copiedEmail ? "copied" : ""}`}
+                                                onClick={handleCopyEmail}
+                                                title={copiedEmail ? "Copied!" : "Copy email"}
+                                                aria-label={copiedEmail ? "Email copied" : "Copy email"}
+                                            >
+                                                {copiedEmail ? (
+                                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                                        <polyline points="20 6 9 17 4 12" />
+                                                    </svg>
+                                                ) : (
+                                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                                    </svg>
+                                                )}
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
 
                                 <div className="mlp-profile-divider" />
 
-                                <div className="mlp-profile-body">
-                                    <p className="mlp-profile-scope">{consoleInfo.scopeDesc}</p>
+                                <div className="mlp-profile-module-section">
+                                    <span className="mlp-profile-module-label">ACTIVE MODULE</span>
+                                    <div className="mlp-profile-module-card">
+                                        <span className="mlp-profile-module-icon" aria-hidden="true">
+                                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+                                                <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+                                            </svg>
+                                        </span>
+                                        <span className="mlp-profile-module-name">{userModule}</span>
+                                    </div>
                                 </div>
 
                                 <div className="mlp-profile-divider" />
@@ -382,7 +606,7 @@ const TopBar = ({ setSearchText, searchText, onNotificationClick }) => {
                                         className="mlp-profile-signout-btn"
                                         onClick={handleSignOut}
                                     >
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
                                             <polyline points="16 17 21 12 16 7" />
                                             <line x1="21" y1="12" x2="9" y2="12" />

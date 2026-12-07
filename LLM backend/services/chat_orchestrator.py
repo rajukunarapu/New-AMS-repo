@@ -175,6 +175,12 @@ _CREATE_REQUEST = re.compile(
     r"(?:ticket|incident|issue|request)\b"
 )
 
+_STANDALONE_CHAT = re.compile(
+    r"(?:hi|hello|hey|good morning|good afternoon|good evening|"
+    r"what can you do|how can you help(?: me)?|what can you help(?: me)? with|"
+    r"what are your capabilities|who are you)[.!?]*"
+)
+
 
 async def run_chat_orchestrator(
     user_message: str,
@@ -185,6 +191,8 @@ async def run_chat_orchestrator(
     user_email: Optional[str] = None,
     conversation_result: Optional[Dict[str, Any]] = None,
     resource_observations: Optional[Dict[str, Any]] = None,
+    *,
+    prefer_short_prompt: bool = False,
 ) -> Dict[str, Any]:
     """
     Executes single-pass semantic understanding on the user's message using the primary LLM.
@@ -265,6 +273,21 @@ STRICT CUSTOMER ISOLATION POLICY:
     explicit_read = dated_ticket_lookup or issue_frequency or result_followup
     presentation = requested_presentation(clean_msg)
     explicit_read = explicit_read or bool(presentation)
+    create_request = _CREATE_REQUEST.match(msg_lower)
+    can_shorten = (
+        prefer_short_prompt and use_analysis and not explicit_read
+        and not customer_client and not conversation_result and not resource_observations
+    )
+    short_chat = can_shorten and _STANDALONE_CHAT.fullmatch(msg_lower) is not None
+    short_create = (
+        can_shorten and create_request is not None
+        and re.fullmatch(r"\s+(?:for|about)\s+[^;?\n]+", msg_lower[create_request.end():])
+        and not re.search(r"[.!]\s+\S", msg_lower)
+        and not re.search(
+            r"\b(?:and|then|also|existing|similar|duplicate|previous|compare|before|after|unless|if|whether)\b",
+            msg_lower,
+        )
+    )
 
     def parse_decision(raw):
         if not isinstance(raw, str):
@@ -341,18 +364,32 @@ STRICT CUSTOMER ISOLATION POLICY:
         return decision
 
     try:
-        raw_res = await _call_llm(
-            prompt_text=user_payload,
-            system_instruction=system_instruction,
-            json_response=True,
-            temperature=0.7,
-            max_tokens=4000 if use_analysis else 400,
-            validate_response=lambda reply: parse_decision(reply) is not None,
-            feature="evidence_replan" if resource_observations and resource_observations.get("initial_plan") else "chat_planner",
-        )
-        decision = parse_decision(raw_res)
-        if decision is not None:
-            return decision
+        instructions = [system_instruction]
+        if short_create or short_chat:
+            instructions.insert(0, ORCHESTRATOR_SYSTEM_INSTRUCTION)
+        for instruction in instructions:
+            raw_res = await _call_llm(
+                prompt_text=user_payload,
+                system_instruction=instruction,
+                json_response=True,
+                temperature=0.7,
+                max_tokens=4000 if use_analysis else 400,
+                validate_response=lambda reply: parse_decision(reply) is not None,
+                feature="evidence_replan" if resource_observations and resource_observations.get("initial_plan") else "chat_planner",
+            )
+            decision = parse_decision(raw_res)
+            if decision is None:
+                continue
+            if instruction == system_instruction:
+                return decision
+            if short_chat and decision["action"] == "CONVERSATIONAL":
+                return decision
+            if not short_create or decision["action"] != "CREATE_TICKET":
+                continue
+            fields = decision.get("ticket_fields") or {}
+            description = fields.get("descriptionofTicket")
+            if isinstance(description, str) and description.strip():
+                return decision
     except LLMProviderUnavailable:
         return {
             "action": "CONVERSATIONAL",

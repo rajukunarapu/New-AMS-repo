@@ -107,7 +107,10 @@ class TicketClassifier:
         history_context = cls._sanitize_conversation_history(history)
         draft_desc = (active_draft.get("descriptionofTicket") if active_draft else None) or ""
 
-        few_shot_text = json.dumps(HISTORICAL_FEW_SHOT_EXAMPLES[:8], indent=2)
+        few_shot_text = json.dumps(HISTORICAL_FEW_SHOT_EXAMPLES[:8], separators=(",", ":"))
+        draft_context = ""
+        if draft_desc and str(draft_desc).strip() != msg_clean:
+            draft_context = f'ACTIVE DRAFT DESCRIPTION (IF ANY):\n"{draft_desc}"\n\n'
 
         prompt = f"""Analyze and classify this AMS ticket request:
 
@@ -117,10 +120,7 @@ REFERENCE FEW-SHOT EXAMPLES:
 CONVERSATION CONTEXT:
 {history_context if history_context else "(None - starting conversation)"}
 
-ACTIVE DRAFT DESCRIPTION (IF ANY):
-"{draft_desc}"
-
-USER'S CURRENT MESSAGE:
+{draft_context}USER'S CURRENT MESSAGE:
 "{msg_clean}"
 
 Determine whether this is an Incident, Change Request, Service request, or S PO.

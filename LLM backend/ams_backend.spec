@@ -1,21 +1,30 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from pathlib import Path
+import shutil
+
+
+backend_dir = Path(SPECPATH).resolve()
+
 a = Analysis(
-    ['main.py'],
-    pathex=['.'],
+    [str(backend_dir / 'main.py')],
+    pathex=[str(backend_dir)],
     binaries=[],
     datas=[
-        ('web.config', '.'),
-        ('Module_Router.txt', '.'),
-        ('SLA_SERVICE_README.md', '.'),
-        ('requirements.txt', '.'),
-        ('models', 'models'),
-        ('routers', 'routers'),
-        ('services', 'services'),
-        ('data', 'data'),
-        ('logs', 'logs'),
-        ('tests', 'tests'),
-        ('scratch', 'scratch'),
+        (str(backend_dir / source), destination)
+        for source, destination in [
+            ('web.config', '.'),
+            ('Module_Router.txt', '.'),
+            ('SLA_SERVICE_README.md', '.'),
+            ('requirements.txt', '.'),
+            ('models', 'models'),
+            ('routers', 'routers'),
+            ('services', 'services'),
+            ('data', 'data'),
+            ('logs', 'logs'),
+            ('tests', 'tests'),
+            ('scratch', 'scratch'),
+        ]
     ],
     hiddenimports=[
         'uvicorn',
@@ -39,8 +48,11 @@ a = Analysis(
         'services.chat_service',
         'services.classification_config',
         'services.classification_service',
+        'services.conversation_store',
         'services.draft_recommendations',
         'services.guardrails',
+        'services.llm_context',
+        'services.llm_usage',
         'services.read_only_planner',
         'services.similar_ticket_service',
         'services.similar_ticket_sync',
@@ -48,9 +60,11 @@ a = Analysis(
         'services.sla_monitor_service',
         'services.sla_reminder_store',
         'services.sla_scheduler',
+        'services.tabular_analysis',
         'services.ticket_creator_service',
         'services.ticket_evidence_answer',
         'services.ticket_index_metadata',
+        'services.ticket_presentation',
         'services.ticket_insights',
         'query_engine',
         'ams_api',
@@ -66,7 +80,7 @@ a = Analysis(
     ],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=['pyi_env_hook.py'],
+    runtime_hooks=[str(backend_dir / 'pyi_env_hook.py')],
     excludes=[
         'venv',
         '.venv',
@@ -100,14 +114,11 @@ exe = EXE(
     entitlements_file=None,
 )
 
-# Post-build hook: Ensure dist/ directory contains web.config and runtime directories
-import os
-import shutil
-
-dist_dir = os.path.abspath('dist')
-os.makedirs(dist_dir, exist_ok=True)
-os.makedirs(os.path.join(dist_dir, 'logs'), exist_ok=True)
-os.makedirs(os.path.join(dist_dir, 'data'), exist_ok=True)
-if os.path.exists('web.config'):
-    shutil.copy2('web.config', os.path.join(dist_dir, 'web.config'))
-
+# Prepare the IIS deployment files beside the executable.
+dist_dir = Path(DISTPATH).resolve()
+(dist_dir / 'logs').mkdir(parents=True, exist_ok=True)
+(dist_dir / 'data').mkdir(parents=True, exist_ok=True)
+web_config = backend_dir / 'web.config'
+deployment_config = dist_dir / web_config.name
+if web_config.resolve() != deployment_config.resolve():
+    shutil.copy2(web_config, deployment_config)
